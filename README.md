@@ -241,13 +241,13 @@ npm run build
 Manual testing is also required for appointment booking,
 QR scanning, payment verification, and role-based workflows.
 
-## 👥 Development Team
+## 👨‍💻 Developer
 
-| Developer | Responsibility |
-|-----------|----------------|
-| **John Mark Jebulan** | Project Leader / Repository Owner / Administrator Module |
-| **Edrian Balingbing** | Staff Module Development |
-| **Ryan Joy Trimocha** | Client Module Development |
+**John Mark Angelo Jebulan**
+
+Developer and Repository Owner
+
+[![GitHub](https://img.shields.io/badge/GitHub-johnmarkjebulan-181717?style=for-the-badge&logo=github)](https://github.com/johnmarkjebulan)
 
 ### Academic Institution
 
@@ -286,8 +286,9 @@ database management, software engineering, and system integration.
 
 **Simplifying Studio Operations Through Technology**
 
-Developed by the Pose & Pics Development Team.
+Maintained by John Mark Angelo Jebulan.
 
 **Copyright © 2026 Pose & Pics. All rights reserved.**
 
 </div>
+
