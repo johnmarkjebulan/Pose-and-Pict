@@ -96,4 +96,6 @@ router.patch('/password', authenticate, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+router.use('/profile-picture', require('./profile-picture').createProfilePictureRouter());
+
 module.exports = router;

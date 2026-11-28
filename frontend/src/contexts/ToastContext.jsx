@@ -23,7 +23,7 @@ export function ToastProvider({ children }) {
       {children}
       <div className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-auto sm:right-6 z-[9999] flex flex-col gap-3 pointer-events-none">
         {toasts.map(t => (
-          <div key={t.id} className={`${colors[t.type]} text-white px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3 w-full sm:min-w-[280px] sm:w-auto max-w-sm ml-auto animate-slide-in pointer-events-auto`}>
+          <div key={t.id} className={`pp-toast ${colors[t.type]} text-white px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3 w-full sm:min-w-[280px] sm:w-auto max-w-sm ml-auto animate-slide-in pointer-events-auto`}>
             <span className="text-lg font-bold">{icons[t.type]}</span>
             <span className="text-sm font-medium">{t.message}</span>
           </div>

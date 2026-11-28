@@ -1,3 +1,4 @@
+import { studioDateKey } from "../../utils/date";
 import { useState } from "react";
 import {
   appointmentsApi,
@@ -47,23 +48,25 @@ function downloadCsv(csv, filename) {
 
 function filterByDateRange(items, dateField, from, to) {
   return items.filter((item) => {
-    const d = item[dateField] ? item[dateField].slice(0, 10) : null;
-    if (!d) return true;
+    const raw = item[dateField] || (dateField === "created_at" ? item.createdAt : null);
+    const d = raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : raw && !Number.isNaN(new Date(raw).getTime()) ? studioDateKey(new Date(raw)) : null;
+    if (!d) return !from && !to;
     if (from && d < from) return false;
     if (to && d > to) return false;
     return true;
   });
 }
 
-export default function Reports() {
+export default function Reports({initialRange={}}) {
   const { showToast } = useToast();
   const [reportType, setReportType] = useState("appointments");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
+  const [fromDate, setFromDate] = useState(initialRange.from || "");
+  const [toDate, setToDate] = useState(initialRange.to || "");
   const [exporting, setExporting] = useState(false);
   const [summaryStats, setSummaryStats] = useState(null);
 
   async function handleExport() {
+    if(fromDate && toDate && fromDate > toDate){setSummaryStats(null);showToast("Select a valid date range.","error");return;}
     setExporting(true);
     setSummaryStats(null);
     try {
@@ -106,7 +109,6 @@ export default function Reports() {
           "Amount Paid",
           "Payment Status",
           "Status",
-          "Photo Delivery Stage",
           "Outstanding Balance",
           "Created At",
         ];
@@ -122,7 +124,6 @@ export default function Reports() {
           a.amount_paid,
           a.payment_status,
           a.status,
-          a.photoWorkflow?.stage || "awaiting_session",
           a.remaining_balance,
           a.created_at,
         ]);
@@ -138,7 +139,7 @@ export default function Reports() {
           .filter((p) => p.status === "verified")
           .map((p) => ({
             ...p,
-            revenue_date: String(p.verified_at || p.payment_date || p.created_at || "").slice(0, 10),
+            revenue_date: p.verified_at || p.createdAt || p.created_at || null,
           }));
         const rows = filterByDateRange(verifiedRevenue, "revenue_date", fromDate, toDate);
         const headers = [
@@ -146,7 +147,7 @@ export default function Reports() {
           "Tracking #",
           "Client",
           "Package",
-          "Payment Date",
+          "Verification Date / Legacy Submission Time",
           "Payment Type",
           "Amount",
           "Reference",
@@ -206,7 +207,7 @@ export default function Reports() {
           c.name,
           c.email,
           c.mobile,
-          c.created_at,
+          c.created_at || c.createdAt,
         ]);
         csv = buildCsv(data, headers);
         stats = { totalClients: rows.length };
@@ -274,7 +275,7 @@ export default function Reports() {
 
   return (
     <div className="animate-fade-in max-w-screen-md mx-auto">
-      <div className="mb-6"><h1 className="font-display text-2xl font-semibold text-gray-900">Reports</h1><p className="text-gray-500 text-sm mt-1">Export operational data using the same verified-payment definition used by Analytics.</p></div>
+      <div className="mb-6"><h1 className="font-display text-2xl font-semibold text-gray-900">Export Report</h1><p className="text-gray-500 text-sm mt-1">Export operational data using the same verified-payment definition used by Analytics.</p></div>
 
       {/* Filter Form */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6 mb-6">
@@ -327,6 +328,7 @@ export default function Reports() {
         </button>
       </div>
 
+      {reportType === "packages" && <p className="text-xs text-gray-500 mb-4">Package catalog export contains the current catalog; date filters do not apply.</p>}
       {/* Summary Stats */}
       {summaryStats && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">

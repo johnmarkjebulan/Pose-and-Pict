@@ -16,7 +16,7 @@ export default function StudioPaymentQR({ cacheKey = "", size = 210 }) {
     src={`${settingsApi.paymentQrUrl()}${cacheKey ? `?v=${encodeURIComponent(cacheKey)}` : ""}`}
     alt="Official studio payment QR uploaded by Admin"
     width={size} height={size}
-    className="object-contain max-w-full h-auto rounded-xl bg-white p-2 border border-gray-200"
+    className="pp-qr-paper object-contain max-w-full h-auto rounded-xl bg-white p-2 border border-gray-200"
     onError={() => setMissing(true)}
   />;
 }

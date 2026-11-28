@@ -45,7 +45,7 @@ export default function Register() {
   const input = 'w-full bg-gray-50 border border-gray-200 focus:border-gray-400 focus:bg-white text-gray-900 placeholder:text-gray-400 px-4 py-3 rounded-xl outline-none text-sm transition-colors';
   const set = (field) => (e) => { setForm({ ...form, [field]: e.target.value }); setErrors((prev) => ({ ...prev, [field]: undefined, general: undefined })); };
 
-  return <div className="min-h-screen flex">
+  return <div className="pp-auth-page min-h-screen flex">
     <div className="auth-photo-panel hidden lg:flex flex-1 relative overflow-hidden">
       <img src="/studio-media/hero-main.jpg" alt="Pose and Pics" className="auth-photo-motion absolute inset-0 w-full h-full object-cover" />
       <div className="auth-light-leak" />

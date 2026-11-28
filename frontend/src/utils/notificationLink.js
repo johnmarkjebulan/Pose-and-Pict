@@ -4,11 +4,13 @@ export function notificationLink(notification, role = "client") {
 
   if (role === "staff") {
     if (notification.related_type === "feedback" || notification.type === "feedback") return "/staff/feedback";
-    if (notification.related_type === "appointment" || ["booking", "queue"].includes(notification.type)) return "/staff/appointments";
+    if (notification.type === "queue") return "/staff/queue";
+    if (notification.related_type === "appointment" || notification.type === "booking") return "/staff/appointments";
     return "/staff/dashboard";
   }
 
   const admin = role === "admin";
+  if (notification.type === "queue") return admin ? "/admin/queue" : "/client/bookings";
   switch (notification.related_type) {
     case "payment": return admin ? "/admin/payments" : "/client/payments";
     case "feedback": return admin ? "/admin/feedback" : "/client/feedback";

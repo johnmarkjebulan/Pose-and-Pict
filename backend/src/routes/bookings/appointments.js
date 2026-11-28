@@ -13,11 +13,12 @@ const {
   StudioSettings,
 } = require('../../models');
 const { authenticate, requireAdmin, requireStaffOrAdmin } = require('../../middleware/auth');
-const { parseBookingQR, withClientQR, sessionStartError } = require('../../utils/bookingQr');
+const { parseBookingQR, withClientQR, checkInError, sessionStartError } = require('../../utils/bookingQr');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { dateKeyInTimeZone, hoursUntilAppointment, isValidDateKey } = require('../../utils/dateTime');
 const { getDateAvailability, assertSlotAvailable } = require('../../utils/availability');
 const { canAdminTransition, canClientRequest } = require('../../utils/appointmentState');
+const { canAssignStaff, overlappingAssignment, RESERVED } = require('../../utils/staffAssignment');
 const { autoCompleteDueSessions } = require('../../services/appointmentLifecycle');
 
 async function generateTracking(transaction) {
@@ -74,7 +75,8 @@ async function logActivity(req, action, description, appointmentId) {
 const appointmentInclude = [
   { model: Package, as: 'package', attributes: ['id', 'name', 'duration', 'price', 'max_people'] },
   { model: User, as: 'client', attributes: ['id', 'name', 'email', 'mobile'] },
-  { model: PhotoWorkflow, as: 'photoWorkflow', attributes: ['appointment_id', 'assigned_staff_id', 'stage', 'gallery_url', 'internal_notes', 'ready_at', 'released_at', 'updated_at'], include: [{ model: User, as: 'photographer', attributes: ['id', 'name'] }] },
+  { model: PhotoWorkflow, as: 'photoWorkflow', attributes: ['appointment_id', 'assigned_staff_id'],
+    include: [{ model: User, as: 'photographer', attributes: ['id', 'name', 'is_active'] }] },
 ];
 
 // GET /api/appointments — admin: all; client: own
@@ -161,15 +163,96 @@ router.get('/:id/scan-history', authenticate, requireStaffOrAdmin, async (req, r
   } catch (err) { next(err); }
 });
 
+// Serialize live queue mutations using the existing singleton settings row.
+async function lockQueue(transaction) {
+  const row = await StudioSettings.findByPk(1, { transaction, lock: transaction.LOCK.UPDATE });
+  if (!row) { const e = new Error('Studio settings must be initialized first.'); e.status = 503; throw e; }
+}
+function conflict(message) { const e = new Error(message); e.status = 409; return e; }
+async function checkIn(req, res, next) {
+  try {
+    const result = await sequelize.transaction(async transaction => {
+      await lockQueue(transaction);
+      const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!appt) { const e = new Error('Booking not found.'); e.status = 404; throw e; }
+      const error = checkInError(appt, dateKeyInTimeZone());
+      if (error) throw conflict(error);
+      const now = new Date();
+      const queue = await generateQueueNumber(appt.date, transaction);
+      await appt.update({ status: 'waiting', queue_number: queue, checked_in_at: now, queue_entry_at: now, checked_in_by: req.user.id }, { transaction });
+      return appt;
+    });
+    await notify(result.client_id, 'Checked In', `You are checked in for ${result.tracking_number}. Queue #${result.queue_number}.`, 'queue', result.id, 'appointment');
+    await logActivity(req, 'CHECKED_IN', `Checked in ${result.tracking_number} (queue #${result.queue_number})`, result.id);
+    res.json({ appointment: await Appointment.findByPk(result.id, { include: appointmentInclude }) });
+  } catch (err) { next(err); }
+}
+router.post('/:id/check-in', authenticate, requireStaffOrAdmin, checkIn);
+
+// Staff assignment uses the existing photo_workflows table only as assignment storage.
+// No editing stages or gallery data are exposed or changed.
+router.get('/:id/staff-availability', authenticate, requireAdmin, async (req,res,next) => {
+  try {
+    const target=await Appointment.findByPk(req.params.id,{include:appointmentInclude});
+    if(!target) return res.status(404).json({error:'Appointment not found.'});
+    const [staff,assignments]=await Promise.all([User.findAll({where:{role:'staff',is_active:true},attributes:['id','name']}),PhotoWorkflow.findAll({where:{assigned_staff_id:{[Op.ne]:null}},include:[{model:Appointment,as:'appointment',required:true,where:{status:{[Op.in]:RESERVED}},include:[{model:Package,as:'package',attributes:['duration']}]}]})]);
+    const result=staff.map(s=>{const clash=overlappingAssignment(target,assignments.filter(a=>a.assigned_staff_id===s.id).map(a=>a.appointment));return {id:s.id,name:s.name,availability:clash?(clash.status==='now_serving'?'In session (conflict)':'Assigned (conflict)'):'Available for this slot',available:!clash};});
+    res.json({staff:result});
+  }catch(err){next(err);}
+});
+
+router.patch('/:id/assigned-staff', authenticate, requireAdmin, async (req, res, next) => {
+  try {
+    const staffId = req.body.staff_id;
+    if (staffId !== null && (typeof staffId !== 'string' || !/^[0-9a-f-]{36}$/i.test(staffId))) {
+      return res.status(400).json({ error: 'Select a valid staff account, or choose Unassigned.' });
+    }
+    const result = await sequelize.transaction(async transaction => {
+      await lockQueue(transaction);
+      const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!appt) { const e = new Error('Appointment not found.'); e.status = 404; throw e; }
+      if (!canAssignStaff(appt.status)) throw conflict('Staff can be assigned only before a confirmed session starts.');
+      const workflow = await PhotoWorkflow.findByPk(appt.id, { transaction, lock: transaction.LOCK.UPDATE });
+      const previousId = workflow?.assigned_staff_id || null;
+      if (staffId === previousId) return { appt, changed: false };
+      let staff = null;
+      if (staffId) {
+        staff = await User.findOne({ where: { id: staffId, role: 'staff', is_active: true }, transaction, lock: transaction.LOCK.UPDATE });
+        if (!staff) throw conflict('Choose an active staff account.');
+        const assignments = await PhotoWorkflow.findAll({ where: { assigned_staff_id: staffId, appointment_id: { [Op.ne]: appt.id } },
+          include: [{ model: Appointment, as: 'appointment', required: true, where: { status: { [Op.in]: RESERVED } },
+            include: [{ model: Package, as: 'package', attributes: ['duration'] }] }], transaction });
+        const pkg = await Package.findByPk(appt.package_id, { attributes: ['duration'], transaction });
+        const clash = overlappingAssignment({ ...appt.toJSON(), package: pkg }, assignments.map(row => row.appointment));
+        if (clash) throw conflict(`${staff.name} is already assigned to overlapping booking ${clash.tracking_number}.`);
+      }
+      if (workflow) await workflow.update({ assigned_staff_id: staffId, last_updated_by: req.user.id }, { transaction });
+      else if (staffId) await PhotoWorkflow.create({ appointment_id: appt.id, assigned_staff_id: staffId, last_updated_by: req.user.id }, { transaction });
+      if (previousId) await Notification.create({ user_id: previousId, title: 'Session Assignment Removed', message: `You are no longer assigned to ${appt.tracking_number}.`, type: 'booking', related_id: appt.id, related_type: 'appointment' }, { transaction });
+      if (staff) await Notification.create({ user_id: staff.id, title: 'New Session Assignment', message: `You are assigned to ${appt.tracking_number} on ${appt.date} at ${appt.time}.`, type: 'booking', related_id: appt.id, related_type: 'appointment' }, { transaction });
+      return { appt, changed: true, staff };
+    });
+    if (result.changed) await logActivity(req, 'STAFF_ASSIGNMENT', `${result.appt.tracking_number}: ${result.staff?.name || 'Unassigned'}`, result.appt.id);
+    res.json({ appointment: await Appointment.findByPk(result.appt.id, { include: appointmentInclude }) });
+  } catch (err) { next(err); }
+});
+
+
 // POST /api/appointments/:id/session/start — explicit operator confirmation.
 // Row lock prevents double-start from simultaneous Admin/Staff devices.
-router.post('/:id/session/start', authenticate, requireStaffOrAdmin, async (req, res, next) => {
+async function startSession(req, res, next) {
   try {
+    await autoCompleteDueSessions();
     const result = await sequelize.transaction(async (transaction) => {
+      await lockQueue(transaction);
       const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!appt) { const e = new Error('Booking not found.'); e.status = 404; throw e; }
       const error = sessionStartError(appt, dateKeyInTimeZone());
       if (error) { const e = new Error(error); e.status = 409; throw e; }
+      const active = await Appointment.findOne({ where: { status: 'now_serving' }, transaction, lock: transaction.LOCK.UPDATE });
+      if (active) throw conflict('Complete the current session before starting another.');
+      const first = await Appointment.findOne({ where: { date: appt.date, status: { [Op.in]: ['waiting','checked_in'] } }, order: [['queue_number','ASC'], ['checked_in_at','ASC'], ['time','ASC']], transaction, lock: transaction.LOCK.UPDATE });
+      if (first && first.id !== appt.id) throw conflict('Start the next client in queue first.');
       const startedAt = new Date();
       const pkg = await Package.findByPk(appt.package_id, { transaction, attributes: ['duration'] });
       const durationMinutes = Math.max(1, Number(pkg?.duration || 60));
@@ -186,12 +269,13 @@ router.post('/:id/session/start', authenticate, requireStaffOrAdmin, async (req,
         method: req.body?.method === 'manual' ? 'manual' : 'qr', event: 'session_started' }, { transaction });
       return appt;
     });
-    await notify(result.client_id, 'Taking Pictures', `Your photo session ${result.tracking_number} has started.`, 'booking', result.id, 'appointment');
+    await notify(result.client_id, 'Ongoing Session', `Your photo session ${result.tracking_number} has started.`, 'booking', result.id, 'appointment');
     await notifyAdmins('Photo Session Started', `${req.user.name || 'A team member'} started ${result.tracking_number}.`, 'booking', result.id, 'appointment');
     await logActivity(req, 'SESSION_STARTED', `Started photography session ${result.tracking_number}`, result.id);
     res.json({ appointment: await Appointment.findByPk(result.id, { include: appointmentInclude }) });
   } catch (err) { next(err); }
-});
+}
+router.post('/:id/session/start', authenticate, requireStaffOrAdmin, startSession);
 
 // POST /api/appointments/:id/session/complete — operator finishes early, if needed.
 router.post('/:id/session/complete', authenticate, requireStaffOrAdmin, async (req, res, next) => {
@@ -205,9 +289,7 @@ router.post('/:id/session/complete', authenticate, requireStaffOrAdmin, async (r
         method: req.body?.method === 'manual' ? 'manual' : 'qr', event: 'session_completed' }, { transaction });
       return appt;
     });
-    const [workflow] = await PhotoWorkflow.findOrCreate({ where: { appointment_id: result.id }, defaults: { stage: 'editing' } });
-    if (workflow.stage === 'awaiting_session') await workflow.update({ stage: 'editing', last_updated_by: req.user.id });
-    await notify(result.client_id, 'Session Completed', `Your photo session ${result.tracking_number} is complete and photos are moving to editing.`, 'booking', result.id, 'appointment');
+    await notify(result.client_id, 'Session Completed', `Your photo session ${result.tracking_number} is complete. Thank you for choosing Pose and Pics!`, 'booking', result.id, 'appointment');
     await logActivity(req, 'SESSION_COMPLETED', `Completed photography session ${result.tracking_number}`, result.id);
     res.json({ appointment: await Appointment.findByPk(result.id, { include: appointmentInclude }) });
   } catch (err) { next(err); }
@@ -241,8 +323,8 @@ router.post('/', authenticate, async (req, res, next) => {
     const created = await sequelize.transaction(
       { isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE },
       async (transaction) => {
-        const settings = await StudioSettings.findByPk(1, { transaction });
-        const pkg = await Package.findByPk(package_id, { transaction });
+        await lockQueue(transaction);
+        const pkg = await Package.findByPk(package_id, { transaction, lock: transaction.LOCK.UPDATE });
         if (!pkg || !pkg.active) {
           const err = new Error('Package not found or inactive');
           err.status = 404;
@@ -270,10 +352,6 @@ router.post('/', authenticate, async (req, res, next) => {
 
         const addonTotal = addons.reduce((sum, addon) => sum + Number(addon.price), 0);
         const totalPrice = Number(pkg.price) + addonTotal;
-        const configuredDp = settings?.down_payment_type === 'percentage'
-          ? Math.ceil(totalPrice * Number(settings.down_payment_value || 0) / 100)
-          : Number(settings?.down_payment_value || 500);
-        const downPayment = Math.max(0, Math.min(totalPrice, configuredDp));
         const tracking = await generateTracking(transaction);
 
         return Appointment.create({
@@ -286,7 +364,7 @@ router.post('/', authenticate, async (req, res, next) => {
           addon_ids: addonIds,
           tracking_number: tracking,
           total_price: totalPrice,
-          down_payment: downPayment,
+          down_payment: 0,
           remaining_balance: totalPrice,
           amount_paid: 0,
           payment_status: 'payment_required',
@@ -309,6 +387,9 @@ router.post('/', authenticate, async (req, res, next) => {
 
 // PATCH /api/appointments/:id — controlled client requests and admin transitions
 router.patch('/:id', authenticate, async (req, res, next) => {
+  // Keep legacy admin buttons on the same guarded workflow.
+  if (req.user.role === 'admin' && ['checked_in','waiting'].includes(req.body.status)) return checkIn(req,res,next);
+  if (req.user.role === 'admin' && req.body.status === 'now_serving') return startSession(req,res,next);
   try {
     const appt = await Appointment.findByPk(req.params.id);
     if (!appt) return res.status(404).json({ error: 'Appointment not found' });
@@ -368,38 +449,31 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         updateData.checked_in_by = null;
       }
 
-      if (targetStatus === 'waiting') {
-        if (appt.date !== dateKeyInTimeZone()) return res.status(409).json({ error: 'Only today\'s appointments can be checked in' });
-        if (!appt.queue_number) updateData.queue_number = await generateQueueNumber(appt.date);
-        updateData.checked_in_at = appt.checked_in_at || new Date();
-        updateData.queue_entry_at = appt.queue_entry_at || new Date();
-        updateData.checked_in_by = req.user.id;
-        updateData.arrival_time = req.body.arrival_time || appt.arrival_time || null;
-      }
-      if (targetStatus === 'now_serving') {
-        const startError = sessionStartError(appt, dateKeyInTimeZone());
-        if (startError) return res.status(409).json({ error: startError });
-        const startedAt = appt.service_start_at || new Date();
-        const pkg = await Package.findByPk(appt.package_id, { attributes: ['duration'] });
-        const durationMinutes = Math.max(1, Number(pkg?.duration || 60));
-        if (!appt.queue_number) updateData.queue_number = await generateQueueNumber(appt.date);
-        updateData.checked_in_at = appt.checked_in_at || startedAt;
-        updateData.queue_entry_at = appt.queue_entry_at || startedAt;
-        updateData.checked_in_by = req.user.id;
-        updateData.service_start_at = startedAt;
-        updateData.service_end_at = new Date(startedAt.getTime() + durationMinutes * 60 * 1000);
-      }
       if (targetStatus === 'completed') updateData.service_end_at = new Date();
       if (targetStatus === 'cancelled') updateData.queue_number = null;
     }
 
     if (!Object.keys(updateData).length) return res.status(400).json({ error: 'No valid appointment changes supplied' });
     const previousStatus = appt.status;
-    await appt.update(updateData);
-    if (targetStatus === 'completed') {
-      const [workflow] = await PhotoWorkflow.findOrCreate({ where: { appointment_id: appt.id }, defaults: { stage: 'editing' } });
-      if (workflow.stage === 'awaiting_session') await workflow.update({ stage: 'editing', last_updated_by: req.user.id });
-    }
+    if (targetStatus === 'rescheduled' && req.user.role === 'admin') {
+      // A new schedule needs a fresh assignment; do not carry a potential conflict forward.
+      await sequelize.transaction(async transaction => {
+        await lockQueue(transaction);
+        const current = await Appointment.findByPk(appt.id, { transaction, lock: transaction.LOCK.UPDATE });
+        if (!current || current.status !== previousStatus || current.date !== appt.date || current.time !== appt.time) throw conflict('Appointment changed. Refresh and retry.');
+        const availability = await getDateAvailability(updateData.date, { excludeAppointmentId: appt.id, transaction });
+        assertSlotAvailable(availability, updateData.time);
+        await current.update(updateData, { transaction });
+        if (updateData.date !== appt.date || updateData.time !== appt.time) {
+          const workflow = await PhotoWorkflow.findByPk(appt.id, { transaction, lock: transaction.LOCK.UPDATE });
+          if (workflow?.assigned_staff_id) {
+            await Notification.create({ user_id: workflow.assigned_staff_id, title: 'Session Rescheduled', message: `${appt.tracking_number} was rescheduled and needs a new staff assignment.`, type: 'booking', related_id: appt.id, related_type: 'appointment' }, { transaction });
+            await workflow.update({ assigned_staff_id: null, last_updated_by: req.user.id }, { transaction });
+          }
+        }
+      });
+      await appt.reload();
+    } else await appt.update(updateData);
 
     if (req.user.role !== 'admin') {
       const isCancel = targetStatus === 'cancellation_requested';

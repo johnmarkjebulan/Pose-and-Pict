@@ -1,3 +1,5 @@
+import { useContentFade } from "../../utils/useContentFade";
+import PersonAvatar from "../../components/common/PersonAvatar";
 import { useEffect, useState } from "react";
 import { usersApi, appointmentsApi, paymentsApi } from "../../services/api.js";
 import { StatusBadge } from "../../components/common/StatusBadge";
@@ -7,7 +9,7 @@ export default function AdminClients() {
   const [appointments, setAppointments] = useState([]);
   const [payments, setPayments] = useState([]);
   const [selected, setSelected] = useState(null);
-  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -29,13 +31,12 @@ export default function AdminClients() {
     load();
   }, []);
 
-  const filtered = clients.filter(
-    (c) =>
-      !search ||
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.email.toLowerCase().includes(search.toLowerCase()) ||
-      (c.mobile || "").includes(search)
-  );
+  const pageSize = 12;
+  const pageCount = Math.max(1, Math.ceil(clients.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const listFade = useContentFade(`${currentPage}:${loading}`, 320);
+  const detailFade = useContentFade(selected?.id, 350);
+  const filtered = clients.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
   const getClientStats = (clientId) => {
     const appts = appointments.filter((a) => a.client_id === clientId);
@@ -68,16 +69,6 @@ export default function AdminClients() {
         </p>
       </div>
 
-      {/* Search */}
-      <div className="flex flex-wrap gap-3 mb-5">
-        <input
-          type="text"
-          placeholder="Search by name, email, or mobile..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full sm:flex-1 sm:min-w-[240px] bg-white border border-gray-200 focus:border-gray-400 text-gray-900 placeholder:text-gray-400 px-4 py-2.5 rounded-xl outline-none text-sm transition-colors"
-        />
-      </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Client table */}
@@ -94,17 +85,15 @@ export default function AdminClients() {
                 </svg>
               </div>
               <h3 className="text-gray-900 font-semibold mb-1">
-                {search ? "No clients match your search" : "No clients yet"}
+                No clients yet
               </h3>
               <p className="text-gray-500 text-sm">
-                {search
-                  ? "Try a different name, email, or mobile number."
-                  : "Clients will appear here after they register and book a session."}
+                Clients will appear here after they register and book a session.
               </p>
             </div>
           ) : (
             <div className="bg-white rounded-xl border border-gray-200 overflow-hidden card-shadow">
-              <div className="overflow-x-auto">
+              <div ref={listFade} className="overflow-x-auto">
                 <table className="w-full text-sm min-w-[520px]">
                   <thead>
                     <tr className="border-b border-gray-200 bg-gray-50">
@@ -130,9 +119,7 @@ export default function AdminClients() {
                         >
                           <td className="py-3.5 pl-5 pr-4">
                             <div className="flex items-center gap-2.5">
-                              <div className="w-8 h-8 rounded-full bg-gray-900 flex items-center justify-center text-white font-semibold text-xs shrink-0">
-                                {client.name.charAt(0)}
-                              </div>
+                              <PersonAvatar id={client.id} name={client.name} />
                               <div>
                                 <p className="text-gray-900 text-sm font-medium">{client.name}</p>
                                 <p className="text-gray-400 text-xs">{client.email}</p>
@@ -162,17 +149,18 @@ export default function AdminClients() {
                   </tbody>
                 </table>
               </div>
-              <div className="px-5 py-3 border-t border-gray-100 bg-gray-50">
+              <div className="px-5 py-3 border-t border-gray-100 bg-gray-50 flex items-center justify-between flex-wrap gap-2">
                 <p className="text-gray-400 text-xs">
-                  Showing {filtered.length} of {clients.length} clients
+                  Showing {currentPage * pageSize + 1}–{currentPage * pageSize + filtered.length} of {clients.length} clients
                 </p>
+                {pageCount > 1 && <div className="flex items-center gap-2 text-xs"><button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="border rounded-lg px-3 py-2 disabled:opacity-40">Previous</button><span>Page {currentPage + 1} / {pageCount}</span><button type="button" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)} className="border rounded-lg px-3 py-2 disabled:opacity-40">Next</button></div>}
               </div>
             </div>
           )}
         </div>
 
         {/* Client profile panel */}
-        <div className="xl:col-span-1">
+        <div ref={detailFade} className="xl:col-span-1">
           {selected ? (
             (() => {
               const stats = getClientStats(selected.id);
@@ -190,9 +178,7 @@ export default function AdminClients() {
                       </button>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center text-white font-bold text-lg shrink-0">
-                        {selected.name.charAt(0)}
-                      </div>
+                      <PersonAvatar id={selected.id} name={selected.name} size={48} />
                       <div>
                         <p className="text-white font-semibold">{selected.name}</p>
                         <p className="text-white/50 text-xs mt-0.5">

@@ -1,6 +1,11 @@
+import { useContentFade } from "../../utils/useContentFade";
+import { createPortal } from "react-dom";
+import { PaymentStep } from "./Book";
+import { settingsApi, paymentsApi } from "../../services/api";
+import SessionStatus from "../../components/common/SessionStatus";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { QRCodeSVG } from "qrcode.react";
+import BookingConfirmation, { canShowConfirmation } from "../../components/common/BookingConfirmation";
 import { useAuth } from "../../contexts/AuthContext";
 import { appointmentsApi } from "../../services/api";
 import { StatusBadge } from "../../components/common/StatusBadge";
@@ -14,13 +19,18 @@ const TABS = [
 
 const UPCOMING_STATUSES = ["pending", "confirmed", "cancellation_requested", "reschedule_requested", "rescheduled", "checked_in", "waiting", "now_serving"];
 
-function BookingCard({ appt }) {
+function BookingCard({ appt, onPayment, rejected }) {
+  const [payOpen,setPayOpen]=useState(false);
+  const [settings,setSettings]=useState(null);
+  const [paymentError,setPaymentError]=useState("");
+  const payable = ["pending","confirmed","rescheduled"].includes(appt.status) && ["payment_required","rejected","partially_paid"].includes(appt.payment_status) && Number(appt.remaining_balance)>0;
+  async function openPayment(){setPaymentError("");try{setSettings(await settingsApi.get());setPayOpen(true);}catch(e){setPaymentError(e.message||"Could not load payment details.");}}
   const [showQR, setShowQR] = useState(false);
   const formattedDate = new Date(appt.date + "T12:00:00").toLocaleDateString("en-PH", {
     weekday: "short", month: "long", day: "numeric", year: "numeric",
   });
 
-  const isUpcoming = UPCOMING_STATUSES.includes(appt.status);
+  
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 card-shadow studio-lift overflow-hidden hover:border-gray-300 transition-colors">
@@ -45,6 +55,7 @@ function BookingCard({ appt }) {
           <StatusBadge status={appt.status} />
         </div>
 
+        <div className="mb-3 empty:hidden"><SessionStatus appointment={appt} /></div>
         {/* Details grid */}
         <div className="grid grid-cols-2 gap-3 mb-4">
           <div className="bg-gray-50 rounded-xl p-3">
@@ -81,28 +92,21 @@ function BookingCard({ appt }) {
           </div>
         </div>
 
-        {appt.qr_payload && ["confirmed", "rescheduled", "checked_in", "waiting", "now_serving"].includes(appt.status) && <div className="border-t border-gray-100 pt-3 mb-4">
+        {canShowConfirmation(appt) && <div className="border-t border-gray-100 pt-3 mb-4">
           <button onClick={()=>setShowQR(!showQR)} className="w-full border border-gray-200 bg-gray-50 hover:bg-gray-100 rounded-xl text-sm font-semibold py-2.5 text-gray-800">{showQR ? "Hide My Booking QR" : "Show My Booking QR"}</button>
-          {showQR && <div className="flex flex-col items-center gap-2 py-4"><div className="bg-white border border-gray-100 rounded-xl p-3"><QRCodeSVG value={appt.qr_payload} size={208} /></div><p className="text-xs text-gray-500 text-center">Present at the studio. Admin or Staff will verify and start your session.</p></div>}
+          {showQR && <div className="pp-content-enter py-4"><BookingConfirmation appointment={appt}/></div>}
         </div>}
-        {appt.status === "now_serving" && <p className="text-center mb-4 text-emerald-700 bg-emerald-50 rounded-xl px-4 py-3 text-sm font-semibold">● Taking Pictures — Your Session is Active</p>}
-        {appt.status === "completed" && <div className="mb-4 px-4 py-3 rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-900">
-          <p className="font-semibold text-sm">{({awaiting_session:'Photo Session Completed',editing:'Editing Your Photos',ready_for_release:'Ready for Final Release',released:'Your Photos Are Ready!'})[appt.photoWorkflow?.stage] || 'Editing Your Photos'}</p>
-          <p className="text-xs text-indigo-800/70 mt-1">{appt.photoWorkflow?.stage==='released'?'Your completed gallery is now available.':'We will update you here once your gallery is ready.'}</p>
-          {appt.photoWorkflow?.stage==='released'&&appt.photoWorkflow?.gallery_url&&<a href={appt.photoWorkflow.gallery_url} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-xs font-bold underline underline-offset-2">Open My Photo Gallery ↗</a>}
-        </div>}
+        
+        {appt.status === "completed" && <p className="mb-4 text-sm text-gray-500">Your photo session is complete. Thank you for visiting!</p>}
+        {paymentError && <p role="alert" className="text-red-600 text-xs mb-3">{paymentError}</p>}
+        {payOpen && payable && createPortal(<div className="pp-portal fixed inset-0 z-[70] bg-black/80 flex items-start justify-center p-4 overflow-auto" role="dialog" aria-modal="true" aria-label="Complete payment"><div className="bg-white rounded-2xl p-4 max-w-5xl w-full my-auto"><div className="flex justify-end mb-3"><button type="button" onClick={()=>setPayOpen(false)} className="border rounded-lg px-4 py-2">Close</button></div><PaymentStep appt={appt} settings={settings} onComplete={()=>{setPayOpen(false);onPayment();}}/></div></div>, document.body)}
         {/* Actions */}
         <div className="flex gap-2">
           <Link to="/client/appointments"
             className="flex-1 text-center bg-gray-900 hover:bg-gray-800 text-white font-semibold text-sm py-2.5 rounded-xl transition-colors">
             View Details
           </Link>
-          {isUpcoming && appt.payment_status === "payment_required" && (
-            <Link to="/client/payments"
-              className="flex-1 text-center border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-700 font-semibold text-sm py-2.5 rounded-xl transition-colors">
-              Pay Now
-            </Link>
-          )}
+          {payable && <button type="button" onClick={openPayment} className="flex-1 border border-amber-300 rounded-xl text-sm font-semibold py-2.5">{(rejected || appt.payment_status === "rejected") ? "Resubmit Payment Proof" : "Complete / Resubmit Payment"}</button>}
           {appt.status === "completed" && (
             <Link to="/client/feedback"
               className="flex-1 text-center border border-gray-200 hover:border-gray-300 text-gray-600 hover:text-gray-900 font-semibold text-sm py-2.5 rounded-xl transition-colors">
@@ -160,7 +164,9 @@ function EmptyState({ tab }) {
 export default function ClientBookings() {
   const { user } = useAuth();
   const [appointments, setAppointments] = useState([]);
+  const [paymentRows,setPaymentRows]=useState([]);
   const [tab, setTab] = useState("upcoming");
+  const listFade = useContentFade(tab, 320);
 
   useEffect(() => {
     if (!user) return;
@@ -173,7 +179,8 @@ export default function ClientBookings() {
       }
     }
     load();
-    const poll = window.setInterval(() => { if (!document.hidden) appointmentsApi.getAll().then(setAppointments).catch(() => {}); }, 20000);
+    paymentsApi.getAll().then(setPaymentRows).catch(()=>{});
+    const poll = window.setInterval(() => { if (!document.hidden) { load(); paymentsApi.getAll().then(setPaymentRows).catch(()=>{}); } }, 10000);
     return () => window.clearInterval(poll);
   }, [user]);
 
@@ -232,15 +239,17 @@ export default function ClientBookings() {
       </div>
 
       {/* Booking cards */}
+      <div ref={listFade}>
       {filtered.length === 0 ? (
         <EmptyState tab={tab} />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map(appt => (
-            <BookingCard key={appt.id} appt={appt} />
+            <BookingCard key={appt.id} appt={appt} rejected={paymentRows.find(p=>p.appointment?.id===appt.id)?.status==="rejected"} onPayment={()=>{appointmentsApi.getAll().then(setAppointments).catch(()=>{});paymentsApi.getAll().then(setPaymentRows).catch(()=>{});}} />
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }

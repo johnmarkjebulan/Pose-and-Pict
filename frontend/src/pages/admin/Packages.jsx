@@ -1,6 +1,8 @@
+import { useContentFade } from "../../utils/useContentFade";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "../../contexts/ToastContext";
 import { packagesApi, appointmentsApi } from "../../services/api.js";
+import { packagePhoto } from "../../utils/catalogMedia";
 
 const emptyPkg = () => ({
   name: "",
@@ -8,7 +10,6 @@ const emptyPkg = () => ({
   price: 0,
   duration: 60,
   max_people: 2,
-  edited_photos: 10,
   printed_photos: 0,
   services: [],
   image_url: "",
@@ -16,7 +17,7 @@ const emptyPkg = () => ({
   active: true,
 });
 
-function ThreeDotMenu({ onEdit, onToggle, onDelete, isActive }) {
+function ThreeDotMenu({ onEdit, onDelete }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -47,12 +48,6 @@ function ThreeDotMenu({ onEdit, onToggle, onDelete, isActive }) {
             className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
           >
             Edit Package
-          </button>
-          <button
-            onClick={() => { setOpen(false); onToggle(); }}
-            className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
-          >
-            {isActive ? "Deactivate" : "Activate"}
           </button>
           <div className="border-t border-gray-100 mt-1 pt-1">
             <button
@@ -167,9 +162,8 @@ export default function AdminPackages() {
   const [packages, setPackages] = useState([]);
   const [addons, setAddons] = useState([]);
   const [appointments, setAppointments] = useState([]);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
   const [loading, setLoading] = useState(true);
+  const tabFade = useContentFade(`${tab}:${loading}`, 350);
 
   // Package form
   const [showForm, setShowForm] = useState(false);
@@ -183,6 +177,7 @@ export default function AdminPackages() {
   // Delete modal
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBookingCount, setDeleteBookingCount] = useState(0);
+  const [deleting, setDeleting] = useState(false);
 
   // Addon form
   const [showAddonForm, setShowAddonForm] = useState(false);
@@ -213,13 +208,6 @@ export default function AdminPackages() {
     }
     init();
   }, []);
-
-  const filteredPkgs = packages.filter((p) => {
-    const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase());
-    const matchStatus =
-      statusFilter === "all" || (statusFilter === "active" ? p.active : !p.active);
-    return matchSearch && matchStatus;
-  });
 
   const getBookingCount = (pkgId) =>
     appointments.filter(
@@ -283,43 +271,23 @@ export default function AdminPackages() {
   };
 
   const confirmDelete = (pkg) => {
-    const count = getBookingCount(pkg.id);
+    const count = appointments.filter(a => a.package_id === pkg.id).length;
     setDeleteTarget(pkg);
     setDeleteBookingCount(count);
   };
 
   const executeDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await packagesApi.delete(deleteTarget.id);
-      toast("Package deleted.", "info");
+      toast("Package permanently deleted.", "success");
       setDeleteTarget(null);
       await load();
-    } catch {
-      toast("Failed to delete package.", "error");
-    }
-  };
-
-  const executeDeactivate = async () => {
-    if (!deleteTarget) return;
-    try {
-      await packagesApi.update(deleteTarget.id, { active: false });
-      toast("Package deactivated.", "success");
-      setDeleteTarget(null);
-      await load();
-    } catch {
-      toast("Failed to deactivate package.", "error");
-    }
-  };
-
-  const togglePkg = async (pkg) => {
-    try {
-      await packagesApi.update(pkg.id, { active: !pkg.active });
-      toast(pkg.active ? "Package deactivated." : "Package activated.", "success");
-      await load();
-    } catch {
-      toast("Failed to update package.", "error");
-    }
+    } catch (err) {
+      if (err.status === 409 && err.payload?.bookings) setDeleteBookingCount(err.payload.bookings);
+      else toast(err.message || "Failed to delete package.", "error");
+    } finally { setDeleting(false); }
   };
 
   const saveAddon = async () => {
@@ -413,35 +381,16 @@ export default function AdminPackages() {
         ))}
       </div>
 
+      <div ref={tabFade}>
       {/* Packages Tab */}
       {tab === "packages" && (
         <>
-          {/* Filters */}
-          <div className="flex flex-wrap gap-3 mb-5">
-            <input
-              type="text"
-              placeholder="Search packages..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="flex-1 min-w-[200px] bg-white border border-gray-200 focus:border-gray-400 text-gray-900 placeholder:text-gray-400 px-4 py-2.5 rounded-xl outline-none text-sm transition-colors"
-            />
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-white border border-gray-200 text-gray-700 px-4 py-2.5 rounded-xl text-sm outline-none"
-            >
-              <option value="all">All Status</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
-          </div>
-
           {/* Table */}
           {loading ? (
             <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-16 text-center">
               <p className="text-gray-400 text-sm">Loading packages...</p>
             </div>
-          ) : filteredPkgs.length === 0 ? (
+          ) : packages.length === 0 ? (
             <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-16 text-center">
               <div className="w-14 h-14 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
                 <svg className="w-7 h-7 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -449,23 +398,17 @@ export default function AdminPackages() {
                 </svg>
               </div>
               <h3 className="text-gray-900 font-semibold mb-1">
-                {search || statusFilter !== "all"
-                  ? "No packages match your filters"
-                  : "No packages yet"}
+                No packages yet
               </h3>
               <p className="text-gray-500 text-sm mb-5">
-                {search || statusFilter !== "all"
-                  ? "Try adjusting your search or filter."
-                  : "Create your first photography package so clients can start booking your services."}
+                Create your first photography package so clients can start booking your services.
               </p>
-              {!search && statusFilter === "all" && (
-                <button
-                  onClick={openCreateForm}
-                  className="bg-gray-900 hover:bg-gray-800 text-white font-semibold px-6 py-2.5 rounded-xl text-sm transition-colors"
-                >
-                  + Add Package
-                </button>
-              )}
+              <button
+                onClick={openCreateForm}
+                className="bg-gray-900 hover:bg-gray-800 text-white font-semibold px-6 py-2.5 rounded-xl text-sm transition-colors"
+              >
+                + Add Package
+              </button>
             </div>
           ) : (
             <div className="bg-white rounded-2xl border border-gray-200 card-shadow overflow-hidden">
@@ -473,7 +416,7 @@ export default function AdminPackages() {
                 <table className="w-full text-sm min-w-[640px]">
                   <thead>
                     <tr className="border-b border-gray-200 bg-gray-50">
-                      {["Package Name", "Duration", "Price", "Inclusions", "Bookings", "Status", ""].map(
+                      {["Package Name", "Duration", "Price", "Inclusions", "Bookings", "Actions"].map(
                         (h) => (
                           <th
                             key={h}
@@ -486,18 +429,18 @@ export default function AdminPackages() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredPkgs.map((pkg) => {
+                    {packages.map((pkg) => {
                       const bookings = getBookingCount(pkg.id);
                       return (
                         <tr
                           key={pkg.id}
-                          className={`border-b border-gray-100 hover:bg-gray-50 transition-colors ${!pkg.active ? "opacity-55" : ""}`}
+                          className="border-b border-gray-100 hover:bg-gray-50 transition-colors"
                         >
                           <td className="py-3.5 pl-5 pr-4">
                             <div className="flex items-center gap-3 min-w-[220px]">
                               <div className="w-12 h-12 rounded-xl overflow-hidden bg-gray-100 border border-gray-200 shrink-0">
-                                {(pkg.image_data || pkg.image_url) ? (
-                                  <img src={pkg.image_data || pkg.image_url} alt={pkg.name} className="w-full h-full object-cover" />
+                                {packagePhoto(pkg) ? (
+                                  <img src={packagePhoto(pkg)} alt={pkg.name} className="w-full h-full object-cover" />
                                 ) : (
                                   <div className="w-full h-full grid place-items-center text-gray-300 text-lg">📷</div>
                                 )}
@@ -513,31 +456,15 @@ export default function AdminPackages() {
                             ₱{pkg.price.toLocaleString()}
                           </td>
                           <td className="py-3.5 pr-4 text-gray-500 text-xs">
-                            {pkg.edited_photos} edited · {pkg.max_people} pax
+                            {pkg.max_people} pax · {pkg.printed_photos || 0} prints
                             {pkg.services && pkg.services.length > 0
                               ? ` · +${pkg.services.length} more`
                               : ""}
                           </td>
                           <td className="py-3.5 pr-4 text-gray-600 text-sm">{bookings}</td>
                           <td className="py-3.5 pr-4">
-                            <span
-                              className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
-                                pkg.active
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  : "bg-gray-100 text-gray-500 border-gray-200"
-                              }`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${pkg.active ? "bg-emerald-500" : "bg-gray-400"}`}
-                              />
-                              {pkg.active ? "Active" : "Inactive"}
-                            </span>
-                          </td>
-                          <td className="py-3.5 pr-4">
                             <ThreeDotMenu
-                              isActive={pkg.active}
                               onEdit={() => openEditForm(pkg)}
-                              onToggle={() => togglePkg(pkg)}
                               onDelete={() => confirmDelete(pkg)}
                             />
                           </td>
@@ -644,6 +571,7 @@ export default function AdminPackages() {
         </>
       )}
 
+      </div>
       {/* Package Form Modal */}
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
@@ -773,20 +701,6 @@ export default function AdminPackages() {
                       className={inputClass}
                     />
                   </FormField>
-                  <FormField label="Edited Photos">
-                    <input
-                      type="number"
-                      value={formData.edited_photos}
-                      min="0"
-                      onChange={(e) =>
-                        setFormData((p) => ({
-                          ...p,
-                          edited_photos: parseInt(e.target.value) || 0,
-                        }))
-                      }
-                      className={inputClass}
-                    />
-                  </FormField>
                   <FormField label="Printed Photos">
                     <input
                       type="number"
@@ -850,26 +764,6 @@ export default function AdminPackages() {
                 </FormField>
               </div>
 
-              {/* Availability */}
-              <div>
-                <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">
-                  Availability
-                </h3>
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.active}
-                    onChange={(e) => setFormData((p) => ({ ...p, active: e.target.checked }))}
-                    className="mt-0.5 w-4 h-4 accent-gray-900"
-                  />
-                  <div>
-                    <p className="text-gray-900 text-sm font-medium">Package is active</p>
-                    <p className="text-gray-500 text-xs mt-0.5">
-                      Active packages are visible to clients on the booking page.
-                    </p>
-                  </div>
-                </label>
-              </div>
             </div>
 
             <div className="px-6 py-4 border-t border-gray-200 flex justify-end gap-3 shrink-0">
@@ -908,24 +802,8 @@ export default function AdminPackages() {
                   {deleteBookingCount} existing booking{deleteBookingCount !== 1 ? "s" : ""} and
                   cannot be permanently deleted. Deleting it would break historical records.
                 </p>
-                <p className="text-gray-500 text-sm mb-5">
-                  You can deactivate it instead — it will be hidden from clients but your booking
-                  history will remain intact.
-                </p>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setDeleteTarget(null)}
-                    className="flex-1 px-4 py-2.5 border border-gray-200 text-gray-700 hover:bg-gray-50 rounded-xl text-sm font-medium transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={executeDeactivate}
-                    className="flex-1 px-4 py-2.5 bg-gray-900 hover:bg-gray-800 text-white rounded-xl text-sm font-semibold transition-colors"
-                  >
-                    Deactivate Package
-                  </button>
-                </div>
+                <p className="text-gray-500 text-sm mb-5">Existing bookings and payment history are protected. This package has not been changed.</p>
+                <button onClick={() => setDeleteTarget(null)} className="w-full px-4 py-2.5 border border-gray-200 text-gray-700 rounded-xl text-sm font-medium">Close</button>
               </>
             ) : (
               <>
@@ -949,9 +827,10 @@ export default function AdminPackages() {
                   </button>
                   <button
                     onClick={executeDelete}
+                    disabled={deleting}
                     className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-semibold transition-colors"
                   >
-                    Delete Package
+                    {deleting ? "Deleting…" : "Delete Package"}
                   </button>
                 </div>
               </>
@@ -981,7 +860,7 @@ export default function AdminPackages() {
                   type="text"
                   value={addonData.name}
                   onChange={(e) => setAddonData((a) => ({ ...a, name: e.target.value }))}
-                  placeholder="e.g. Photo Booth, Extra Edited Photos"
+                  placeholder="e.g. Photo Booth, Extra Prints"
                   className={inputClass}
                 />
               </FormField>

@@ -4,7 +4,6 @@ router.use('/auth', require('./identity/auth'));
 router.use('/users', require('./identity/users'));
 router.use('/packages', require('./studio/packages'));
 router.use('/appointments', require('./bookings/appointments'));
-router.use('/photo-workflows', require('./bookings/photo-workflows'));
 router.use('/payments', require('./billing/payments'));
 router.use('/notifications', require('./engagement/notifications'));
 router.use('/feedback', require('./engagement/feedback'));

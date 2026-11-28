@@ -1,7 +1,9 @@
-import { Outlet, Link, useLocation, useNavigate, Navigate } from "react-router-dom";
+import { useContentFade } from "../../utils/useContentFade";
+import { Outlet, Link, useLocation, Navigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useState } from "react";
 import NotificationBell from "../common/NotificationBell";
+import AccountBadge from "../common/AccountBadge";
 
 const Icon = ({ d, className = "w-4 h-4" }) => (
   <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}>
@@ -39,8 +41,6 @@ const navGroups = [
     items: [
       { path: "/admin/appointments", label: "Appointments", icon: "appointments" },
       { path: "/admin/queue", label: "Queue", icon: "queue" },
-      { path: "/admin/scanner", label: "QR Scanner", icon: "scanner" },
-      { path: "/admin/photo-sessions", label: "Photo Sessions", icon: "posts" },
       { path: "/admin/clients", label: "Clients", icon: "clients" },
     ],
   },
@@ -48,8 +48,8 @@ const navGroups = [
     label: "STUDIO",
     items: [
       { path: "/admin/packages", label: "Packages", icon: "packages" },
-      { path: "/admin/posts", label: "Posted Pictures", icon: "posts" },
-      { path: "/admin/schedules", label: "Schedules", icon: "schedules" },
+      { path: "/admin/posts", label: "Studio Posts", icon: "posts" },
+      { path: "/admin/schedules", label: "Booking Calendar", icon: "schedules" },
     ],
   },
   {
@@ -57,46 +57,42 @@ const navGroups = [
     items: [
       { path: "/admin/payments", label: "Payments", icon: "payments" },
       { path: "/admin/analytics", label: "Analytics", icon: "analytics" },
-      { path: "/admin/reports", label: "Reports", icon: "reports" },
     ],
   },
   {
     label: "MONITORING",
     items: [
       { path: "/admin/feedback", label: "Feedback", icon: "feedback" },
-      { path: "/admin/activity-logs", label: "Activity Logs", icon: "logs" },
     ],
   },
   {
     label: "SYSTEM",
     items: [
       { path: "/admin/staff", label: "Staff Accounts", icon: "staff" },
-      { path: "/admin/settings", label: "Settings", icon: "settings" },
     ],
   },
 ];
 
-const allNavItems = navGroups.flatMap(g => g.items);
+const allNavItems = [...navGroups.flatMap(g => g.items), { path: "/admin/settings", label: "Settings", icon: "settings" }];
 
 export default function AdminLayout() {
-  const { user, logout, isAdmin, authReady } = useAuth();
+  const { user, isAdmin, authReady } = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
+  const pageFade = useContentFade(`${location.pathname}:${user?.id ?? ""}:${authReady}`, 450);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  if (!authReady && !user) return <div className="min-h-screen" style={{ backgroundColor: "#f3f4f6" }} />;
+  if (!authReady && !user) return <div className="pp-portal min-h-screen" />;
   if (!user) return <Navigate to="/login" replace />;
   if (!isAdmin) return <Navigate to={user?.role === "staff" ? "/staff/dashboard" : "/client/dashboard"} replace />;
 
-  const handleLogout = () => { logout(); navigate("/"); };
   const currentPage = allNavItems.find(n => n.path === location.pathname);
 
   return (
-    <div className="min-h-screen flex" style={{ backgroundColor: "#f3f4f6" }}>
+    <div className="pp-portal min-h-screen flex" >
       {/* Dark sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-60 flex flex-col transform transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0 lg:static lg:flex`}
-        style={{ backgroundColor: "#0d1117" }}>
+        className={`pp-sidebar fixed inset-y-0 left-0 z-50 w-60 flex flex-col transform transition-transform duration-300 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen lg:flex`}
+        >
 
         {/* Logo */}
         <div className="h-16 flex items-center px-5 shrink-0" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
@@ -106,30 +102,17 @@ export default function AdminLayout() {
             </div>
             <div>
               <p className="text-white font-semibold text-xs leading-none">Pose and Pics</p>
-              <p className="text-white/40 text-[10px] leading-none mt-0.5">Owner / Admin</p>
+              
             </div>
           </Link>
         </div>
 
-        {/* User */}
-        <div className="px-4 py-3 shrink-0" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-          <div className="flex items-center gap-2.5 px-1">
-            <div className="w-8 h-8 rounded-full bg-amber-500/20 flex items-center justify-center text-amber-400 font-semibold text-xs shrink-0">
-              {user.name.charAt(0)}
-            </div>
-            <div className="min-w-0">
-              <p className="text-white text-xs font-semibold leading-none truncate">{user.name}</p>
-              <p className="text-amber-400 text-[10px] mt-0.5 font-medium">Owner / Administrator</p>
-            </div>
-          </div>
-        </div>
-
         {/* Nav */}
-        <nav className="flex-1 px-3 py-4 overflow-y-auto space-y-5">
+        <nav className="flex-1 min-h-0 px-3 py-2 overflow-y-auto space-y-2">
           {navGroups.map((group, gi) => (
             <div key={gi}>
               {group.label && (
-                <p className="text-white/25 text-[9px] font-bold uppercase tracking-[0.15em] px-3 mb-1.5">{group.label}</p>
+                <p className="text-white/25 text-[9px] font-bold uppercase tracking-[0.15em] px-3 mb-0.5">{group.label}</p>
               )}
               <div className="space-y-0.5">
                 {group.items.map(item => {
@@ -139,7 +122,7 @@ export default function AdminLayout() {
                       key={item.path}
                       to={item.path}
                       onClick={() => setSidebarOpen(false)}
-                      className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors group ${
+                      className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-colors group ${
                         isActive
                           ? "bg-white/10 text-white"
                           : "text-white/45 hover:bg-white/5 hover:text-white/80"
@@ -157,14 +140,13 @@ export default function AdminLayout() {
           ))}
         </nav>
 
-        {/* Logout */}
-        <div className="px-3 pb-4 pt-2 shrink-0" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-          <button
-            onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-white/35 hover:bg-red-500/10 hover:text-red-400 transition-colors">
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
-            Log Out
-          </button>
+        {/* Fixed account/settings entry, outside the scrollable navigation */}
+        <div className="px-3 py-2 shrink-0 border-t border-white/10">
+          <Link to="/admin/settings" onClick={() => setSidebarOpen(false)}
+            className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium ${location.pathname === "/admin/settings" ? "bg-white/10 text-white" : "text-white/45 hover:bg-white/5"}`}>
+            <Icon d={ICONS.settings} className="w-4 h-4 shrink-0 text-amber-400" />
+            <span className="flex-1 min-w-0"><span className="block">Settings</span></span>
+          </Link>
         </div>
       </aside>
 
@@ -183,9 +165,10 @@ export default function AdminLayout() {
           </div>
           <span className="text-gray-400 text-xs hidden md:block">{new Date().toLocaleDateString("en-PH", { month: "long", day: "numeric", year: "numeric" })}</span>
           <NotificationBell role="admin" />
+          <AccountBadge role="admin" key={user.id} />
         </header>
 
-        <main className="portal-canvas flex-1 p-4 sm:p-6 overflow-y-auto">
+        <main ref={pageFade} className="portal-canvas flex-1 p-4 sm:p-6 overflow-y-auto">
           <Outlet />
         </main>
       </div>

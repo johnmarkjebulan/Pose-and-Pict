@@ -32,12 +32,7 @@ import AdminPayments from "./pages/admin/Payments";
 import AdminNotifications from "./pages/admin/Notifications";
 import AdminFeedback from "./pages/admin/Feedback";
 import AdminAnalytics from "./pages/admin/Analytics";
-import AdminReports from "./pages/admin/Reports";
-import AdminActivityLogs from "./pages/admin/ActivityLogs";
 import AdminSettings from "./pages/admin/Settings";
-import AdminScanner from "./pages/admin/Scanner";
-import PhotoSessions from "./pages/admin/PhotoSessions";
-import StaffScanner from "./pages/admin/Scanner";
 import AdminPosts from "./pages/admin/Posts";
 import AdminStaff from "./pages/admin/Staff";
 
@@ -61,7 +56,8 @@ export default function App() {
       <Route path="/client/payments" element={<ClientPayments />} />
       <Route path="/client/notifications" element={<ClientNotifications />} />
       <Route path="/client/feedback" element={<ClientFeedback />} />
-      <Route path="/client/profile" element={<ClientProfile />} />
+      <Route path="/client/profile" element={<Navigate to="/client/settings" replace />} />
+      <Route path="/client/settings" element={<ClientProfile />} />
     </Route>
 
     <Route element={<AdminLayout />}>
@@ -77,18 +73,18 @@ export default function App() {
       <Route path="/admin/notifications" element={<AdminNotifications />} />
       <Route path="/admin/feedback" element={<AdminFeedback />} />
       <Route path="/admin/analytics" element={<AdminAnalytics />} />
-      <Route path="/admin/reports" element={<AdminReports />} />
-      <Route path="/admin/activity-logs" element={<AdminActivityLogs />} />
-      <Route path="/admin/scanner" element={<AdminScanner />} />
-      <Route path="/admin/photo-sessions" element={<PhotoSessions />} />
+      <Route path="/admin/reports" element={<Navigate to="/admin/analytics?export=1" replace />} />
+      <Route path="/admin/activity-logs" element={<Navigate to="/admin/settings?tab=activity" replace />} />
+      <Route path="/admin/scanner" element={<Navigate to="/admin/queue" replace />} />
       <Route path="/admin/settings" element={<AdminSettings />} />
     </Route>
 
     <Route element={<StaffLayout />}>
       <Route path="/staff/dashboard" element={<StaffDashboard />} />
+      <Route path="/staff/settings" element={<ClientProfile />} />
+      <Route path="/staff/queue" element={<AdminQueue />} />
       <Route path="/staff/appointments" element={<StaffAppointments />} />
-      <Route path="/staff/scanner" element={<StaffScanner />} />
-      <Route path="/staff/photo-sessions" element={<PhotoSessions />} />
+      <Route path="/staff/scanner" element={<Navigate to="/staff/dashboard" replace />} />
       <Route path="/staff/clients" element={<StaffClients />} />
       <Route path="/staff/posts" element={<StaffPosts />} />
       <Route path="/staff/feedback" element={<StaffFeedback />} />

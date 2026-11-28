@@ -1,7 +1,7 @@
 // Stateless signed QR: existing appointment rows do not need a database migration.
 const crypto = require('node:crypto');
 const PREFIX = 'SP-STUDIO';
-const VERIFIED_PAYMENT_STATES = ['verified', 'partially_paid', 'fully_paid'];
+const VERIFIED_PAYMENT_STATES = ['fully_paid', 'verified'];
 
 function signature(id, trackingNumber, secret = process.env.JWT_SECRET) {
   if (!secret) throw new Error('Missing JWT_SECRET');
@@ -22,30 +22,33 @@ function parseBookingQR(payload, secret = process.env.JWT_SECRET) {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   return { tracking_number: parts[1], id: parts[2] };
 }
-function hasVerifiedDownPayment(appt) {
+function hasVerifiedFullPayment(appt) {
   return VERIFIED_PAYMENT_STATES.includes(appt.payment_status)
-    && Number(appt.amount_paid || 0) >= Number(appt.down_payment || 0);
+    && Number(appt.total_price) > 0 && Math.round(Number(appt.amount_paid || 0) * 100) >= Math.round(Number(appt.total_price) * 100);
+}
+function checkInError(appt, today) {
+  if (!appt) return 'Booking not found.';
+  if (!['confirmed', 'rescheduled'].includes(appt.status)) return 'Only confirmed upcoming bookings can check in. This booking may already be in queue.';
+  if (appt.date !== today) return `This booking is scheduled for ${appt.date}, not today.`;
+  if (!hasVerifiedFullPayment(appt)) return 'Admin must verify the full payment before check-in.';
+  return null;
 }
 function sessionStartError(appt, today) {
   if (!appt) return 'Booking not found.';
   if (appt.status === 'now_serving') return 'Photo session has already started. Do not scan or start this booking again.';
   if (appt.status === 'completed') return 'Photo session is already completed.';
-  if (!['confirmed', 'rescheduled', 'waiting', 'checked_in'].includes(appt.status)) return 'The booking must be confirmed before starting a photo session.';
+  if (!['waiting', 'checked_in'].includes(appt.status)) return 'The confirmed booking must check in before starting a photo session.';
   if (appt.date !== today) return `This booking is scheduled for ${appt.date}, not today.`;
-  if (!hasVerifiedDownPayment(appt)) return 'Admin must verify the required down payment before starting this session.';
+  if (!hasVerifiedFullPayment(appt)) return 'Admin must verify the full payment before starting this session.';
   return null;
 }
 function withClientQR(appt, role) {
   if (!appt) return appt;
   const plain = typeof appt.toJSON === 'function' ? appt.toJSON() : { ...appt };
   if (role === 'client' && plain.client_id) {
-    if (plain.photoWorkflow) {
-      const { internal_notes, last_updated_by, ...safeWorkflow } = plain.photoWorkflow;
-      if (safeWorkflow.stage !== 'released') safeWorkflow.gallery_url = null;
-      plain.photoWorkflow = safeWorkflow;
-    }
     plain.qr_payload = makeBookingQR(plain);
+    delete plain.photoWorkflow;
   }
   return plain;
 }
-module.exports = { makeBookingQR, parseBookingQR, hasVerifiedDownPayment, sessionStartError, withClientQR };
+module.exports = { makeBookingQR, parseBookingQR, hasVerifiedFullPayment, checkInError, sessionStartError, withClientQR };

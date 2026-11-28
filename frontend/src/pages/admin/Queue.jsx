@@ -1,218 +1,33 @@
+import { useContentFade } from "../../utils/useContentFade";
+import PersonAvatar from "../../components/common/PersonAvatar";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import { appointmentsApi } from "../../services/api";
-import { StatusBadge } from "../../components/common/StatusBadge";
-import { studioToday } from "../../utils/date";
-
-export default function AdminQueue() {
-  const { user } = useAuth();
-  const { toast } = useToast();
-  const [date, setDate] = useState(studioToday());
-  const [appointments, setAppointments] = useState([]);
-  const [loading, setLoading] = useState(false);
-
-  const load = async () => {
-    const appts = await appointmentsApi.getAll({ date });
-    const filtered = appts
-      .filter(a => !["cancelled", "no_show"].includes(a.status))
-      .sort((a, b) => (a.queue_number || 999) - (b.queue_number || 999) || String(a.time ?? "").localeCompare(String(b.time ?? "")));
-    setAppointments(filtered);
-  };
-
-  useEffect(() => { load(); }, [date]);
-
-  const nowServing = appointments.find(a => a.status === "now_serving");
-  const waiting = appointments.filter(a => a.status === "waiting");
-  const confirmed = appointments.filter(a => ["confirmed", "rescheduled"].includes(a.status));
-  const completed = appointments.filter(a => a.status === "completed");
-
-  const act = async (action, appt) => {
-    if (!user) return;
-    setLoading(true);
-    try {
-      switch (action) {
-        case "add_to_queue":
-          if (!["confirmed", "rescheduled"].includes(appt.status)) { toast("Only confirmed or rescheduled appointments can join the queue.", "error"); return; }
-          await appointmentsApi.update(appt.id, { status: "waiting" });
-          toast(`${appt.tracking_number} added to queue`, "success");
-          break;
-
-        case "call_next":
-          if (nowServing) {
-            toast("Complete or skip current client first.", "error");
-            return;
-          }
-          const next = waiting[0];
-          if (!next) { toast("No clients in queue.", "info"); return; }
-          await appointmentsApi.update(next.id, { status: "now_serving" });
-          toast(`${next.tracking_number} is now Ongoing`, "success");
-          break;
-
-        case "complete":
-          if (appt.status !== "now_serving") { toast("Only the client currently being served can be completed.", "error"); return; }
-          await appointmentsApi.update(appt.id, { status: "completed" });
-          toast(`${appt.tracking_number} completed`, "success");
-          break;
-
-        case "no_show":
-          await appointmentsApi.update(appt.id, { status: "no_show" });
-          toast(`${appt.tracking_number} marked as no-show`, "warning");
-          break;
-
-        case "cancel":
-          await appointmentsApi.update(appt.id, { status: "cancelled", queue_number: null });
-          toast(`${appt.tracking_number} cancelled`, "info");
-          break;
-      }
-      await load();
-    } catch (err) {
-      toast(err.message || "Queue action failed.", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const ApptCard = ({ appt, isPrimary }) => {
-    const pkg = appt.package;
-    const client = appt.client;
-    return (
-      <div className={`rounded-xl border p-4 card-shadow ${isPrimary ? "border-emerald-200 bg-emerald-50" : "border-gray-200 bg-white"}`}>
-        <div className="flex items-start justify-between mb-3 flex-wrap gap-2">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              {appt.queue_number && (
-                <span className="bg-gray-100 text-gray-700 font-mono text-xs px-2 py-0.5 rounded-md">#{appt.queue_number}</span>
-              )}
-              <span className="tracking-number text-sm font-bold text-gray-900">{appt.tracking_number}</span>
-            </div>
-            <p className="text-gray-600 text-xs">{client?.name} · {pkg?.name}</p>
-            <p className="text-gray-400 text-xs">{appt.time} · {appt.num_people} {appt.num_people === 1 ? "person" : "people"}</p>
-          </div>
-          <StatusBadge status={appt.status} />
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {["confirmed", "rescheduled"].includes(appt.status) && (
-            <button onClick={() => act("add_to_queue", appt)} disabled={loading}
-              className="text-xs bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors">
-              Add to Queue
-            </button>
-          )}
-          {appt.status === "waiting" && (
-            <>
-              <button onClick={() => act("call_next", appt)} disabled={loading || !!nowServing}
-                className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-40">
-                Start Session
-              </button>
-              <button onClick={() => act("no_show", appt)} disabled={loading}
-                className="text-xs bg-yellow-50 border border-yellow-200 text-yellow-700 hover:bg-yellow-100 px-3 py-1.5 rounded-lg transition-colors">
-                No Show
-              </button>
-            </>
-          )}
-          {appt.status === "now_serving" && (
-            <button onClick={() => act("complete", appt)} disabled={loading}
-              className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 px-3 py-1.5 rounded-lg transition-colors">
-              Mark Complete
-            </button>
-          )}
-          {!["completed", "cancelled", "no_show"].includes(appt.status) && (
-            <button onClick={() => act("cancel", appt)} disabled={loading}
-              className="text-xs bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 px-3 py-1.5 rounded-lg transition-colors">
-              Cancel
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="animate-fade-in">
-      <div className="flex items-center justify-between mb-8 flex-wrap gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Queue Management</h1>
-          <p className="text-gray-500 text-sm mt-1">Manage today's appointment queue in real-time.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <input type="date" value={date} onChange={e => setDate(e.target.value)}
-            className="bg-white border border-gray-200 text-gray-900 px-4 py-2 rounded-xl text-sm outline-none" />
-          <button onClick={load} className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded-xl text-sm transition-colors">
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {waiting.length > 0 && !nowServing && (
-        <button onClick={() => act("call_next", waiting[0])} disabled={loading}
-          className="w-full bg-gray-900 hover:bg-gray-800 disabled:opacity-60 text-white font-semibold py-4 rounded-xl text-base mb-8 transition-colors">
-          📢 Start Next Client ({waiting[0].tracking_number})
-        </button>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div>
-          <div className="flex items-center gap-2 mb-4">
-            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <h2 className="text-gray-900 font-semibold text-sm">Ongoing Session</h2>
-            <span className="text-gray-400 text-xs">({completed.length} done today)</span>
-          </div>
-          {nowServing ? (
-            <ApptCard appt={nowServing} isPrimary />
-          ) : (
-            <div className="bg-white rounded-xl border border-gray-200 p-6 text-center text-gray-400 text-sm card-shadow">
-              No active client
-            </div>
-          )}
-
-          {completed.length > 0 && (
-            <div className="mt-4">
-              <h3 className="text-gray-400 text-xs uppercase tracking-wider mb-3">Completed Today</h3>
-              <div className="flex flex-col gap-2">
-                {completed.map(a => (
-                  <div key={a.id} className="bg-gray-50 border border-gray-100 rounded-lg px-4 py-2.5 flex justify-between items-center opacity-70">
-                    <span className="tracking-number text-xs text-gray-500">{a.tracking_number}</span>
-                    <span className="text-emerald-600 text-xs">✓ Done</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <div className="flex items-center gap-2 mb-4">
-            <div className="w-2 h-2 rounded-full bg-blue-400" />
-            <h2 className="text-gray-900 font-semibold text-sm">In Queue</h2>
-            <span className="text-gray-400 text-xs">({waiting.length})</span>
-          </div>
-          <div className="flex flex-col gap-3">
-            {waiting.map(a => <ApptCard key={a.id} appt={a} />)}
-            {waiting.length === 0 && (
-              <div className="bg-white rounded-xl border border-gray-200 p-6 text-center text-gray-400 text-sm card-shadow">
-                Queue is empty
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <div className="flex items-center gap-2 mb-4">
-            <div className="w-2 h-2 rounded-full bg-gray-400" />
-            <h2 className="text-gray-900 font-semibold text-sm">Confirmed / Upcoming</h2>
-            <span className="text-gray-400 text-xs">({confirmed.length})</span>
-          </div>
-          <div className="flex flex-col gap-3">
-            {confirmed.map(a => <ApptCard key={a.id} appt={a} />)}
-            {confirmed.length === 0 && (
-              <div className="bg-white rounded-xl border border-gray-200 p-6 text-center text-gray-400 text-sm card-shadow">
-                No upcoming appointments
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+import StaffAssignment, { assignedStaffName, assignedTo, useStaffOptions } from "../../components/common/StaffAssignment";
+import BookingScanner from "./Scanner";
+import SessionStatus from "../../components/common/SessionStatus";
+import { notificationTime, studioToday } from "../../utils/date";
+const bySchedule=(a,b)=>`${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`);
+const byQueue=(a,b)=>(a.queue_number??0)-(b.queue_number??0)||String(a.checked_in_at??"").localeCompare(String(b.checked_in_at??""))||bySchedule(a,b);
+export default function AdminQueue(){
+  const {user}=useAuth(),{toast}=useToast();const isAdmin=user?.role==="admin";
+  const staffOptions=useStaffOptions(isAdmin);
+  const [date,setDate]=useState(studioToday),[appointments,setAppointments]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  async function load(){try{const rows=await appointmentsApi.getAll();setAppointments(rows);setError("");}catch(e){setError(e.message||"Unable to load queue.");}}
+  useEffect(()=>{load();const id=setInterval(()=>{if(!document.hidden)load();},10000);window.addEventListener("pose:session-changed",load);return()=>{clearInterval(id);window.removeEventListener("pose:session-changed",load);};},[]);
+  const queueFade = useContentFade(date, 320);
+  const confirmed=appointments.filter(a=>["confirmed","rescheduled"].includes(a.status)&&a.date===date).sort(bySchedule);
+  const waiting=appointments.filter(a=>["waiting","checked_in"].includes(a.status)&&a.date===studioToday()).sort(byQueue);
+  const ongoing=appointments.filter(a=>a.status==="now_serving").sort(bySchedule);
+  async function act(action,a){if(busy)return;setBusy(true);try{if(action==="checkin")await appointmentsApi.checkIn(a.id);else if(action==="start")await appointmentsApi.startSession(a.id,"manual");else await appointmentsApi.completeSession(a.id,"manual");toast(action==="checkin"?"Client added to queue.":action==="start"?"Session started.":"Session completed.","success");await load();window.dispatchEvent(new Event("pose:session-changed"));}catch(e){toast(e.message||"Unable to update session.","error");await load();}finally{setBusy(false);}}
+  const sections=[{title:"Confirmed / Upcoming",rows:confirmed,empty:"No confirmed appointments on this date.",type:"checkin"},{title:"In Queue",rows:waiting,empty:"No clients waiting today.",type:"start"},{title:"Ongoing Session",rows:ongoing,empty:"No active session.",type:"complete"}];
+  return <div className="animate-fade-in"><div className="flex flex-wrap items-center justify-between gap-4 mb-5"><div><h1 className="text-2xl font-semibold">Queue Management</h1><p className="text-sm text-gray-500 mt-1">Check in, start and complete photography sessions.</p></div><button onClick={load} className="border rounded-lg px-4 py-2 text-sm">Refresh</button></div>
+    {isAdmin&&<BookingScanner onChanged={load}/>}{error&&<p role="alert" className="text-sm text-red-600 mb-4">{error}</p>}
+    <div ref={queueFade} className="grid grid-cols-1 xl:grid-cols-3 gap-4">{sections.map(section=><section key={section.type} className="bg-white border border-gray-200 rounded-2xl p-4 min-w-0"><header className="flex items-center justify-between gap-2 mb-3"><h2 className="font-semibold text-sm">{section.title}</h2><span className="text-xs rounded-full bg-gray-100 px-2 py-1">{section.rows.length}</span></header>{section.type==="checkin"&&<label className="block text-xs text-gray-500 mb-3">Appointment date<input type="date" value={date} onChange={e=>setDate(e.target.value||studioToday())} className="block w-full border rounded-lg p-2 mt-1"/></label>}{section.type!=="checkin"&&<p className="text-xs text-gray-500 mb-3">{section.type==="start"?"Today's checked-in clients":"Live sessions"}</p>}
+    {!section.rows.length&&<p className="text-sm text-gray-500 py-6 text-center">{section.empty}</p>}{section.rows.map(a=><article key={a.id} className="pp-content-enter border border-gray-200 rounded-xl p-3 mb-3"><div className="font-semibold text-sm flex items-center gap-2"><PersonAvatar id={a.client?.id || a.client_id} name={a.client?.name}/>{a.client?.name||"Client"}</div><p className="text-xs text-gray-500 mt-1">{a.package?.name||"Photography session"}</p><p className="text-xs font-mono mt-1 break-all">{a.tracking_number}</p>
+      {section.type==="checkin"?<p className="text-xs mt-2">{a.date} · {a.time}</p>:section.type==="start"?<><p className="text-sm font-semibold mt-2">Queue #{a.queue_number??"—"}</p><p className="text-xs text-gray-500">Checked in: {notificationTime(a.checked_in_at)||"—"}</p></>:<><p className="text-xs text-gray-500 mt-2">Started: {notificationTime(a.service_start_at)||"—"}</p><div className="my-2"><SessionStatus appointment={a}/></div></>}
+      {isAdmin&&section.type!=="complete"?<StaffAssignment appointment={a} options={staffOptions} onChanged={updated=>setAppointments(rows=>rows.map(row=>row.id===updated.id?updated:row))}/>:<p className="text-xs text-gray-500 mt-2">Assigned staff: {assignedStaffName(a)}{!isAdmin&&assignedTo(a,user?.id)?" (You)":""}</p>}
+      <button type="button" disabled={busy||(section.type==="checkin"&&(a.date!==studioToday()||!["verified","fully_paid"].includes(a.payment_status)))||(section.type==="start"&&(ongoing.length>0||waiting[0]?.id!==a.id))} onClick={()=>act(section.type,a)} className="w-full mt-3 bg-gray-900 text-white rounded-lg py-2 text-xs font-semibold disabled:opacity-40">{section.type==="checkin"?"Check In":section.type==="start"?"Start Session":"Complete Session"}</button></article>)}
+    </section>)}</div></div>;
 }

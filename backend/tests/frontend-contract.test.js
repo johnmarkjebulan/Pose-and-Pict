@@ -12,6 +12,15 @@ test('client check-in QR uses server-signed payload and not an unsigned local st
 });
 test('client payment pages show only uploaded official QR images', () => {
   assert.match(read('pages/client/Book.jsx'), /<StudioPaymentQR/);
-  assert.match(read('pages/client/Payments.jsx'), /<StudioPaymentQR/);
+  assert.doesNotMatch(read('pages/client/Payments.jsx'), /<StudioPaymentQR|paymentsApi\.create/);
+  assert.match(read('pages/client/Payments.jsx'), /paymentsApi\.getProof/);
+  assert.match(read('pages/client/Bookings.jsx'), /<PaymentStep/);
   assert.match(read('pages/admin/Settings.jsx'), /settingsApi\.uploadPaymentQr/);
+});
+
+test('package pages share four-card pagination, original images and separate booking navigation', () => {
+  assert.match(read('components/common/PackagePager.jsx'), /items\.slice\(current \* 4, current \* 4 \+ 4\)/);
+  assert.match(read('pages/client/Book.jsx'), /pagination\.visible\.map/);
+  assert.match(read('pages/public/slides/PackagesSlide.jsx'), /pagination\.visible\.map/);
+  assert.match(read('utils/catalogMedia.js'), /pkg\?\.image_data \|\| pkg\?\.image_url/);
 });

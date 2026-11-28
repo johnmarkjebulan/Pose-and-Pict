@@ -13,8 +13,8 @@ const { logActivity } = require('../../utils/activityLog');
 const FIELDS = [
   'studio_name', 'studio_address', 'studio_lat', 'studio_lng', 'studio_phone', 'studio_email',
   'business_hours', 'daily_capacity', 'slot_capacity', 'slot_interval_minutes',
-  'down_payment_type', 'down_payment_value', 'cancellation_hours', 'reschedule_hours',
-  'grace_period_minutes', 'no_show_forfeits_downpayment', 'qr_gcash_number', 'qr_paymaya_number',
+  'cancellation_hours', 'reschedule_hours',
+  'grace_period_minutes', 'qr_gcash_number', 'qr_paymaya_number',
 ];
 
 function pick(body) {
@@ -41,15 +41,6 @@ function validate(data) {
       data[field] = value;
     }
   }
-  if (data.down_payment_type !== undefined && !['fixed', 'percentage'].includes(data.down_payment_type)) {
-    return 'Invalid down payment type';
-  }
-  if (data.down_payment_value !== undefined) {
-    const value = Number(data.down_payment_value);
-    if (!Number.isFinite(value) || value < 0) return 'Down payment value cannot be negative';
-    if (data.down_payment_type === 'percentage' && value > 100) return 'Percentage down payment cannot exceed 100';
-    data.down_payment_value = value;
-  }
   if (data.studio_lat !== undefined) {
     data.studio_lat = Number(data.studio_lat);
     if (!Number.isFinite(data.studio_lat) || data.studio_lat < -90 || data.studio_lat > 90) return 'Invalid studio latitude';
@@ -58,7 +49,6 @@ function validate(data) {
     data.studio_lng = Number(data.studio_lng);
     if (!Number.isFinite(data.studio_lng) || data.studio_lng < -180 || data.studio_lng > 180) return 'Invalid studio longitude';
   }
-  if (data.no_show_forfeits_downpayment !== undefined) data.no_show_forfeits_downpayment = Boolean(data.no_show_forfeits_downpayment);
 
   if (data.business_hours !== undefined) {
     if (!data.business_hours || typeof data.business_hours !== 'object' || Array.isArray(data.business_hours)) {

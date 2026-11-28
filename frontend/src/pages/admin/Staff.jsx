@@ -1,3 +1,4 @@
+import PersonAvatar from "../../components/common/PersonAvatar";
 import { useEffect, useState } from "react";
 import { usersApi } from "../../services/api";
 import { useToast } from "../../contexts/ToastContext";
@@ -28,7 +29,7 @@ export default function StaffManagement() {
       </form>
       <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden card-shadow">
         <div className="p-4 border-b"><h2 className="font-semibold">Current Staff</h2></div>
-        {staff.length===0 ? <div className="p-10 text-center text-gray-500 text-sm">No staff accounts yet.</div> : <div className="divide-y">{staff.map(u=><div key={u.id} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between"><div><p className="font-medium text-gray-900">{u.name}</p><p className="text-xs text-gray-500">{u.email}{u.mobile?` · ${u.mobile}`:''}</p></div><div className="flex items-center gap-3"><span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${u.is_active!==false?'bg-emerald-50 text-emerald-700':'bg-red-50 text-red-700'}`}>{u.is_active!==false?'Active':'Disabled'}</span><button onClick={()=>toggle(u)} className="text-xs border border-gray-200 rounded-lg px-3 py-2">{u.is_active!==false?'Disable':'Enable'}</button></div></div>)}</div>}
+        {staff.length===0 ? <div className="p-10 text-center text-gray-500 text-sm">No staff accounts yet.</div> : <div className="divide-y">{staff.map(u=><div key={u.id} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between"><div className="flex items-center gap-3 min-w-0"><PersonAvatar id={u.id} name={u.name} size={40}/><div className="min-w-0"><p className="font-medium text-gray-900">{u.name}</p><p className="text-xs text-gray-500 break-all">{u.email}{u.mobile?` · ${u.mobile}`:''}</p></div></div><div className="flex items-center gap-3"><span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${u.is_active!==false?'bg-emerald-50 text-emerald-700':'bg-red-50 text-red-700'}`}>{u.is_active!==false?'Active':'Disabled'}</span><button onClick={()=>toggle(u)} className="text-xs border border-gray-200 rounded-lg px-3 py-2">{u.is_active!==false?'Disable':'Enable'}</button></div></div>)}</div>}
       </div>
     </div>
   </div>;

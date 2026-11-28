@@ -32,6 +32,8 @@ User.hasMany(Notification, { foreignKey: 'user_id', as: 'notifications' });
 Notification.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
 User.hasMany(Feedback, { foreignKey: 'client_id', as: 'feedback' });
 Feedback.belongsTo(User, { foreignKey: 'client_id', as: 'client' });
+// Reuse the existing replied_by field without creating a new foreign-key constraint.
+Feedback.belongsTo(User, { foreignKey: 'replied_by', as: 'reply_author', constraints: false });
 User.hasMany(Payment, { foreignKey: 'client_id', as: 'payments' });
 Payment.belongsTo(User, { foreignKey: 'client_id', as: 'client' });
 User.hasMany(Post, { foreignKey: 'author_id', as: 'posts' });

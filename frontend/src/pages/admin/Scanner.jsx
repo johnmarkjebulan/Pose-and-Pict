@@ -7,9 +7,9 @@ import { StatusBadge } from "../../components/common/StatusBadge";
 import { studioToday } from "../../utils/date";
 
 const READY = ["confirmed", "rescheduled", "waiting", "checked_in"];
-const PAID = ["verified", "partially_paid", "fully_paid"];
+const PAID = ["verified", "fully_paid"];
 
-export default function BookingScanner() {
+export default function BookingScanner({ onChanged, autoOpen = false }) {
   const { user } = useAuth();
   const { toast } = useToast();
   const video = useRef(null);
@@ -17,6 +17,9 @@ export default function BookingScanner() {
   const stream = useRef(null);
   const frame = useRef(null);
   const busy = useRef(false);
+  const cameraToken = useRef(0);
+  const [cameraPending, setCameraPending] = useState(false);
+  const [expanded, setExpanded] = useState(autoOpen);
   const [scanning, setScanning] = useState(false);
   const [booking, setBooking] = useState(null);
   const [method, setMethod] = useState("qr");
@@ -27,6 +30,8 @@ export default function BookingScanner() {
   const [confirming, setConfirming] = useState("");
 
   function stopCamera() {
+    cameraToken.current++;
+    setCameraPending(false);
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
     if (stream.current) stream.current.getTracks().forEach((t) => t.stop());
@@ -35,6 +40,7 @@ export default function BookingScanner() {
     setScanning(false);
   }
   useEffect(() => () => {
+    cameraToken.current++;
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     if (stream.current) stream.current.getTracks().forEach((t) => t.stop());
   }, []);
@@ -67,14 +73,19 @@ export default function BookingScanner() {
   }
 
   async function startCamera() {
+    const token = ++cameraToken.current;
+    setExpanded(true);
     setError("");
     setBooking(null);
     if (!navigator.mediaDevices?.getUserMedia) {
       setError("Camera unavailable. Please use manual booking lookup (HTTPS or localhost is required for camera access).");
       return;
     }
+    setCameraPending(true);
     try {
       const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      if (token !== cameraToken.current) { media.getTracks().forEach(t => t.stop()); return; }
+      setCameraPending(false);
       stream.current = media;
       setScanning(true);
       // Video element is rendered even before the camera starts.
@@ -82,6 +93,7 @@ export default function BookingScanner() {
       if (!element) { stopCamera(); setError("Camera preview unavailable."); return; }
       element.srcObject = media;
       await element.play();
+      if (token !== cameraToken.current) return;
       const scanFrame = () => {
         if (!video.current || !canvas.current || busy.current || !stream.current) return;
         const v = video.current;
@@ -101,10 +113,18 @@ export default function BookingScanner() {
       };
       frame.current = requestAnimationFrame(scanFrame);
     } catch (err) {
+      if (token !== cameraToken.current) return;
       stopCamera();
       setError(err.name === "NotAllowedError" ? "Camera permission denied. Allow camera access or use manual lookup." : "Camera could not start. Try manual lookup.");
     }
   }
+
+  // The staff dialog mounts only after the QR icon is clicked.
+  useEffect(() => {
+    if (!autoOpen) return;
+    const timer = setTimeout(() => { startCamera(); }, 0);
+    return () => clearTimeout(timer);
+  }, [autoOpen]);
 
   function reset() {
     stopCamera();
@@ -121,13 +141,14 @@ export default function BookingScanner() {
     setWorking(true);
     setError("");
     try {
-      const updated = action === "start"
+      const updated = action === "checkin" ? await appointmentsApi.checkIn(booking.id, method) : action === "start"
         ? await appointmentsApi.startSession(booking.id, method)
         : await appointmentsApi.completeSession(booking.id, method);
       setBooking(updated);
+      onChanged?.();
       setConfirming("");
       setHistory(await appointmentsApi.scanHistory(updated.id).catch(() => []));
-      toast(action === "start" ? "Session started — Taking Pictures is visible to Client, Admin and Staff." : "Photo session completed.", "success");
+      toast(action === "checkin" ? "Checked in and added to queue." : action === "start" ? "Session started." : "Photo session completed.", "success");
     } catch (err) {
       setError(err.message || "Unable to update this session.");
       const fresh = await appointmentsApi.find(booking.id).catch(() => null);
@@ -137,17 +158,16 @@ export default function BookingScanner() {
 
   const today = studioToday();
   const startEligible = booking && READY.includes(booking.status) && booking.date === today
-    && PAID.includes(booking.payment_status) && Number(booking.amount_paid || 0) >= Number(booking.down_payment || 0);
+    && PAID.includes(booking.payment_status) && Number(booking.total_price) > 0 && Math.round(Number(booking.amount_paid || 0)*100) >= Math.round(Number(booking.total_price)*100);
+  const needsCheckin = booking && ["confirmed", "rescheduled"].includes(booking.status);
   const isOngoing = booking?.status === "now_serving";
   const canComplete = isOngoing;
 
-  return <div className="animate-fade-in max-w-3xl mx-auto">
-    <div className="mb-6">
-      <h1 className="text-2xl font-semibold text-gray-900">QR Booking Check-In</h1>
-      <p className="text-sm text-gray-500 mt-1">{user?.role === "staff" ? "Staff" : "Admin"} scanner · Scan, verify booking details, then confirm <strong>Start Photo Session</strong>. Scanning alone does not start the session.</p>
-    </div>
+  return <div className="animate-fade-in mb-5">
+    {!autoOpen && <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap"><div><h2 className="font-semibold text-sm text-gray-900">Booking QR Scanner</h2><p className="text-xs text-gray-500">Scan or look up a booking</p></div><div className="flex gap-2 flex-wrap">{expanded ? <button type="button" onClick={() => { reset(); setExpanded(false); }} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Close Scanner</button> : <><button type="button" onClick={startCamera} className="bg-gray-900 text-white rounded-lg px-4 py-2 text-xs font-semibold">Scan QR</button><button type="button" onClick={() => setExpanded(true)} className="border border-gray-200 rounded-lg px-4 py-2 text-xs">Manual Lookup</button></>}</div></div>}
+    <div className={`max-w-2xl mx-auto mt-3 ${expanded ? "" : "hidden"}`}>
     {!booking && <div className="space-y-4">
-      <div className="bg-gray-950 rounded-2xl overflow-hidden relative aspect-video flex items-center justify-center">
+      <div className={`bg-gray-950 rounded-2xl overflow-hidden relative aspect-video max-h-72 flex items-center justify-center ${scanning || cameraPending ? "" : "hidden"}`}>
         <video ref={video} playsInline muted className={`w-full h-full object-cover ${scanning ? "block" : "hidden"}`} />
         <canvas ref={canvas} className="hidden" />
         {scanning ? <>
@@ -156,12 +176,13 @@ export default function BookingScanner() {
         </> : <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/70">
           <span className="text-4xl">▣</span>
           <p className="text-sm text-center px-3">Point your camera at the client's unique booking QR code.</p>
-          <button type="button" disabled={working} onClick={startCamera} className="bg-amber-500 text-gray-950 font-semibold rounded-xl px-6 py-2.5 text-sm disabled:opacity-50">Open Camera</button>
+          <button type="button" disabled={working || cameraPending} onClick={startCamera} className="bg-amber-500 text-gray-950 font-semibold rounded-xl px-6 py-2.5 text-sm disabled:opacity-50">{cameraPending ? "Waiting for permission…" : "Open Camera"}</button>
         </div>}
       </div>
+      {!scanning && !cameraPending && <button type="button" onClick={startCamera} className="text-xs border border-gray-200 rounded-lg px-4 py-2">Open Camera</button>}
       <form className="bg-white rounded-2xl border border-gray-200 p-5" onSubmit={(e)=>{e.preventDefault();lookup({tracking_number:tracking})}}>
         <p className="font-semibold text-sm text-gray-800 mb-2">Manual lookup (camera fallback)</p>
-        <p className="text-xs text-gray-500 mb-3">Use the tracking number on the client's booking card. Review the result before starting.</p>
+        <p className="text-xs text-gray-500 mb-3">Use the tracking number on the client's booking card. Review the result before checking in or starting.</p>
         <div className="flex flex-wrap gap-2">
           <input aria-label="Booking tracking number" value={tracking} onChange={(e)=>setTracking(e.target.value.toUpperCase())} placeholder="SP-2026-0001" className="min-w-0 flex-1 border border-gray-200 rounded-xl py-3 px-4 text-sm font-mono" />
           <button type="submit" disabled={working || !tracking.trim()} className="rounded-xl bg-gray-900 text-white px-5 py-3 text-sm font-semibold disabled:opacity-50">{working ? "Checking..." : "Look Up"}</button>
@@ -169,7 +190,7 @@ export default function BookingScanner() {
       </form>
     </div>}
 
-    {booking && <div className="space-y-4">
+    {booking && <div className="pp-content-enter space-y-4">
       <div className={`rounded-2xl border p-5 studio-lift ${isOngoing ? "bg-emerald-50 border-emerald-200" : booking.status === "completed" ? "bg-gray-50 border-gray-200" : "bg-amber-50 border-amber-200"}`}>
         <p className="text-xs font-semibold uppercase tracking-wider mb-2">{isOngoing ? "● Taking Pictures — photo session active" : booking.status === "completed" ? "✓ Session Completed" : "Booking Found — Verify Details"}</p>
         <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -186,11 +207,11 @@ export default function BookingScanner() {
         {booking.service_start_at && <div className="col-span-2"><p className="text-xs text-gray-400 mb-1">Session Started</p><p className="font-semibold text-sm">{new Date(booking.service_start_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })}</p></div>}
       </div>
       {!startEligible && !isOngoing && booking.status !== "completed" && <div className="bg-orange-50 text-orange-800 border border-orange-200 p-4 rounded-xl text-sm">
-        {booking.date !== today ? `This booking is scheduled for ${booking.date}. It cannot start today.` : !READY.includes(booking.status) ? "Only confirmed bookings can start a photo session." : "Admin must verify the required down payment before the session can start."}
+        {booking.date !== today ? `This booking is scheduled for ${booking.date}. It cannot start today.` : !READY.includes(booking.status) ? "Only confirmed bookings can start a photo session." : "Admin must verify the full payment before the session can start."}
       </div>}
       {(startEligible || canComplete) && <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
-        {confirming === "" ? <button type="button" onClick={()=>setConfirming(isOngoing ? "complete" : "start")} disabled={working} className="w-full bg-gray-900 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold text-sm disabled:opacity-50">{isOngoing ? "Complete Photo Session" : "Start Photo Session"}</button> : <>
-          <p className="text-sm font-medium">{confirming === "start" ? `Confirm that ${booking.client?.name || 'this client'} is ready to start taking pictures?` : `Mark ${booking.tracking_number} as Session Completed?`}</p>
+        {confirming === "" ? <button type="button" onClick={()=>setConfirming(isOngoing ? "complete" : needsCheckin ? "checkin" : "start")} disabled={working} className="w-full bg-gray-900 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold text-sm disabled:opacity-50">{isOngoing ? "Complete Photo Session" : needsCheckin ? "Check In" : "Start Photo Session"}</button> : <>
+          <p className="text-sm font-medium">{confirming === "checkin" ? `Check in ${booking.tracking_number} and add to the queue?` : confirming === "start" ? `Confirm that ${booking.client?.name || 'this client'} is ready to start taking pictures?` : `Mark ${booking.tracking_number} as Session Completed?`}</p>
           <div className="flex gap-2"><button type="button" disabled={working} onClick={()=>changeSession(confirming)} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-3 py-3 text-sm font-semibold disabled:opacity-50">{working ? "Saving..." : "Yes, Confirm"}</button><button type="button" onClick={()=>setConfirming("")} className="px-5 border border-gray-200 rounded-xl text-sm font-semibold">Cancel</button></div>
         </>}
       </div>}
@@ -201,5 +222,6 @@ export default function BookingScanner() {
       <button type="button" onClick={reset} className="w-full border border-gray-200 bg-white rounded-xl px-5 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50">Scan Another Booking</button>
     </div>}
     {error && <div role="alert" className="bg-red-50 text-red-700 border border-red-200 p-4 mt-4 rounded-xl text-sm">{error}</div>}
+    </div>
   </div>;
 }
