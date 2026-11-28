@@ -35,3 +35,18 @@ backend/uploads/*
 
 # Private user uploads
 /backend/uploads/
+
+frontend/certs/
+*.pem
+*.key
+
+.env
+.env.*
+!.env.example
+node_modules/
+/backend/uploads/
+frontend/certs/
+*.pem
+*.key
+*.zip
+*.dump
