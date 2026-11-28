@@ -1,3 +1,6 @@
+import { useContentFade } from "../../utils/useContentFade";
+import PackagePager, { usePackagePage } from "../../components/common/PackagePager";
+import { packagePhoto } from "../../utils/catalogMedia";
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
@@ -7,7 +10,7 @@ import { packagesApi, appointmentsApi, settingsApi, paymentsApi, availabilityApi
 import { studioToday } from "../../utils/date";
 import StudioPaymentQR from "../../components/common/StudioPaymentQR";
 
-const STEP_LABELS = ["Package", "Date & Time", "Details", "Add-ons", "Summary", "Payment", "Confirmation"];
+const STEP_LABELS = ["Package", "Schedule", "Details", "Review & Pay"];
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -17,38 +20,17 @@ const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 // ── Step Indicator ─────────────────────────────────────────────────────────
 
-function StepIndicator({ current }) {
-  return (
-    <div className="flex items-center gap-0 mb-10 overflow-x-auto pb-1">
-      {STEP_LABELS.map((label, i) => {
-        const done = i < current;
-        const active = i === current;
-        return (
-          <div key={label} className="flex items-center shrink-0">
-            <div className="flex flex-col items-center">
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold transition-all ${done ? "bg-emerald-500 text-white" : active ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-400"}`}
-              >
-                {done ? (
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (i + 1)}
-              </div>
-              <span
-                className={`text-xs mt-1.5 font-medium whitespace-nowrap ${active ? "text-gray-900" : done ? "text-emerald-600" : "text-gray-400"}`}
-              >
-                {label}
-              </span>
-            </div>
-            {i < STEP_LABELS.length - 1 && (
-              <div className={`h-0.5 w-8 mx-1 mb-5 transition-all ${done ? "bg-emerald-400" : "bg-gray-100"}`} />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
+function StepIndicator({ current, completed }) {
+  return <ol aria-label="Booking steps" className="grid grid-cols-4 gap-2 mb-6 border-b border-gray-200 pb-4">
+    {STEP_LABELS.map((label, i) => {
+      const done = completed || i < current;
+      const active = i === current && !completed;
+      return <li key={label} aria-current={active ? "step" : undefined} className="flex flex-col items-center text-center gap-2 min-w-0">
+        <span className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-semibold ${active ? "bg-gray-900 text-white" : done ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500"}`}>{i + 1}</span>
+        <span className={`text-[10px] sm:text-xs font-medium ${active || done ? "text-gray-900" : "text-gray-400"}`}>{label}</span>
+      </li>;
+    })}
+  </ol>;
 }
 
 // ── Package Step ───────────────────────────────────────────────────────────
@@ -56,7 +38,9 @@ function StepIndicator({ current }) {
 function PackageStep({ selected, onSelect }) {
   const { toast } = useToast();
   const [packages, setPackages] = useState([]);
+  const pagination = usePackagePage(packages, selected?.id);
   const [loading, setLoading] = useState(true);
+  const gridFade = useContentFade(`${pagination.page}:${loading}`, 320);
 
   useEffect(() => {
     packagesApi.getAll()
@@ -82,37 +66,39 @@ function PackageStep({ selected, onSelect }) {
         <h2 className="text-lg font-semibold text-gray-900 mb-1">Choose a Package</h2>
         <p className="text-gray-500 text-sm">Select the photography package that best fits your needs.</p>
       </div>
-      {packages.map((pkg) => (
+      <div ref={gridFade} className="pp-book-package-grid">
+      {pagination.visible.map((pkg) => (
         <button
           key={pkg.id}
           onClick={() => onSelect(pkg)}
-          className={`w-full text-left rounded-2xl border-2 overflow-hidden transition-all ${selected?.id === pkg.id ? "border-gray-900 bg-gray-50" : "border-gray-200 bg-white hover:border-gray-300"}`}
+          aria-pressed={selected?.id === pkg.id}
+          className={`pp-book-package w-full text-left rounded-2xl border-2 overflow-hidden transition-all ${selected?.id === pkg.id ? "border-gray-900 bg-gray-50" : "border-gray-200 bg-white hover:border-gray-300"}`}
         >
-          <div className="grid sm:grid-cols-[150px_1fr]">
-            {(pkg.image_data || pkg.image_url) && <div className="bg-gray-100"><img src={pkg.image_data || pkg.image_url} alt={pkg.name} className="w-full h-full min-h-[150px] object-cover" /></div>}
-            <div className="p-5">
-          <div className="flex justify-between items-start mb-3">
+          <div className="flex flex-col h-full">
+            {packagePhoto(pkg) && <div className="bg-gray-100"><img src={packagePhoto(pkg)} alt={pkg.name} className="pp-book-package-img" /></div>}
+            <div className="p-4 flex-1">
+          <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
             <div>
               <h3 className="font-semibold text-gray-900">{pkg.name}</h3>
               <p className="text-gray-500 text-sm mt-0.5">{pkg.description}</p>
             </div>
-            <div className="text-right ml-4 shrink-0">
+            <div className="shrink-0">
               <div className="text-lg font-bold text-gray-900">₱{pkg.price.toLocaleString()}</div>
               <div className="text-xs text-gray-400">{pkg.duration} min session</div>
             </div>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 mb-3">
             <span>Up to {pkg.max_people} people</span>
-            <span>{pkg.edited_photos} edited photos</span>
             {pkg.printed_photos > 0 && <span>{pkg.printed_photos} prints</span>}
           </div>
-          {pkg.services && (
+          {Array.isArray(pkg.services) && pkg.services.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {pkg.services.map((s) => (
                 <span key={s} className="bg-gray-100 text-gray-600 text-xs px-2.5 py-1 rounded-lg">{s}</span>
               ))}
             </div>
           )}
+          {selected?.id !== pkg.id && <span className="mt-3 inline-block text-sm font-semibold text-gray-900">Select Package</span>}
           {selected?.id === pkg.id && (
             <div className="mt-3 flex items-center gap-1.5 text-emerald-600 text-sm font-medium">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -125,6 +111,9 @@ function PackageStep({ selected, onSelect }) {
           </div>
         </button>
       ))}
+      </div>
+      <PackagePager pagination={pagination} />
+      {!packages.length && <p className="text-sm text-gray-500">No packages are currently available.</p>}
     </div>
   );
 }
@@ -134,7 +123,7 @@ function PackageStep({ selected, onSelect }) {
 function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }) {
   const now = new Date();
   const todayKey = studioToday();
-  const [currentMonth, setCurrentMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
+  const [currentMonth, setCurrentMonth] = useState(() => selectedDate ? new Date(selectedDate + "T12:00:00") : new Date(now.getFullYear(), now.getMonth(), 1));
   const [monthDays, setMonthDays] = useState({});
   const [selectedAvailability, setSelectedAvailability] = useState(null);
   const [loadingCal, setLoadingCal] = useState(true);
@@ -185,10 +174,11 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }
     <div className="flex flex-col gap-6">
       <div>
         <h2 className="text-lg font-semibold text-gray-900 mb-1">Select Date & Time</h2>
-        <p className="text-gray-500 text-sm">Availability comes directly from studio hours, capacity, bookings, and Admin schedule overrides.</p>
+        <p className="text-gray-500 text-sm">Choose an available date and time for your studio session.</p>
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-2xl p-3 sm:p-5">
+      <div className="pp-book-schedule-grid">
+      <div className="bg-white border border-gray-200 rounded-2xl p-3 sm:p-5 min-w-0">
         <div className="flex items-center justify-between mb-5">
           <button type="button" onClick={prevMonth} disabled={isCurrentOrPastMonth} aria-label="Previous month"
             className="w-10 h-10 flex items-center justify-center rounded-lg hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors">
@@ -245,7 +235,8 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }
         </div>
       </div>
 
-      {selectedDate && (
+      <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 min-w-0">
+      {selectedDate ? (
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 className="text-sm font-semibold text-gray-900">
@@ -258,7 +249,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }
           ) : !selectedAvailability || selectedAvailability.slots.length === 0 ? (
             <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-500">No studio time slots are available for this date.</div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+            <div className="pp-book-time-grid">
               {selectedAvailability.slots.map((slot) => {
                 const isSel = selectedTime === slot.time;
                 return (
@@ -274,7 +265,9 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }
             </div>
           )}
         </div>
-      )}
+      ) : <div className="py-6 text-center"><h3 className="text-sm font-semibold text-gray-900">Available times</h3><p className="text-sm text-gray-500 mt-2">Choose a date on the calendar to see available sessions.</p></div>}
+      </div>
+      </div>
     </div>
   );
 }
@@ -408,15 +401,11 @@ function SummaryRow({ label, value }) {
   );
 }
 
-function SummaryStep({ pkg, selectedDate, selectedTime, numPeople, specialRequests, selectedAddonIds, addonObjects, total, downPayment, settings }) {
+function SummaryStep({ pkg, selectedDate, selectedTime, numPeople, specialRequests, selectedAddonIds, addonObjects, total }) {
   const dateDisplay = new Date(selectedDate + "T12:00:00").toLocaleDateString("en-PH", {
     weekday: "long", month: "long", day: "numeric", year: "numeric",
   });
 
-  const dpLabel =
-    settings?.down_payment_type === "percentage"
-      ? `Down Payment (${settings.down_payment_value}%)`
-      : "Down Payment (Required)";
 
   return (
     <div className="flex flex-col gap-6">
@@ -425,6 +414,7 @@ function SummaryStep({ pkg, selectedDate, selectedTime, numPeople, specialReques
         <p className="text-gray-500 text-sm">Review your details before confirming.</p>
       </div>
 
+      <div className="pp-book-summary-grid">
       <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
         <div className="bg-gray-50 border-b border-gray-200 px-5 py-3.5">
           <div className="text-gray-900 font-semibold">{pkg.name}</div>
@@ -437,7 +427,10 @@ function SummaryStep({ pkg, selectedDate, selectedTime, numPeople, specialReques
           {specialRequests && <SummaryRow label="Special Requests" value={specialRequests} />}
         </div>
 
-        <div className="border-t border-gray-200 px-5 py-4 flex flex-col gap-2 text-sm">
+      </div>
+      <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+        <div className="px-5 py-4 flex flex-col gap-2 text-sm">
+          <h3 className="text-gray-900 font-semibold mb-2">Payment summary</h3>
           <SummaryRow label="Package Price" value={`₱${pkg.price.toLocaleString()}`} />
           {addonObjects.map((a) => (
             <SummaryRow key={a.id} label={a.name} value={`+₱${a.price.toLocaleString()}`} />
@@ -448,19 +441,8 @@ function SummaryStep({ pkg, selectedDate, selectedTime, numPeople, specialReques
           </div>
         </div>
 
-        <div className="border-t border-gray-200 px-5 py-4 bg-amber-50">
-          <div className="flex justify-between text-sm mb-1.5">
-            <span className="text-gray-700 font-medium">{dpLabel}</span>
-            <span className="text-gray-900 font-bold">₱{downPayment.toLocaleString()}</span>
-          </div>
-          <div className="flex justify-between text-sm text-gray-500">
-            <span>Remaining Balance</span>
-            <span>₱{(total - downPayment).toLocaleString()}</span>
-          </div>
-          <p className="text-xs text-amber-700 mt-2.5 leading-relaxed">
-            Pay the down payment via QR Ph on the next step. The balance is due on session day.
-          </p>
-        </div>
+        <div className="border-t border-gray-200 px-5 py-4 bg-amber-50"><p className="text-sm font-semibold">Full Payment Due: ₱{total.toLocaleString()}</p><p className="text-xs mt-2">Confirm the booking below to reserve your schedule, then submit full payment on this page.</p></div>
+      </div>
       </div>
     </div>
   );
@@ -468,12 +450,12 @@ function SummaryStep({ pkg, selectedDate, selectedTime, numPeople, specialReques
 
 // ── Payment Step ───────────────────────────────────────────────────────────
 
-function PaymentStep({ appt, settings, onComplete }) {
+export function PaymentStep({ appt, settings, onComplete }) {
   const { user } = useAuth();
   const { toast } = useToast();
   const fileRef = useRef(null);
   const [form, setForm] = useState({
-    amount: String(appt.down_payment || appt.remaining_balance || ""),
+    amount: String(appt.remaining_balance || ""),
     reference: "",
     payment_date: studioToday(),
     proof: null,
@@ -485,7 +467,7 @@ function PaymentStep({ appt, settings, onComplete }) {
     const e = {};
     const amt = parseFloat(form.amount);
     if (!form.amount || isNaN(amt) || amt <= 0) e.amount = "Enter a valid amount.";
-    else if (amt > appt.remaining_balance) e.amount = `Amount exceeds balance of ₱${appt.remaining_balance.toLocaleString()}.`;
+    else if (Math.round(amt * 100) !== Math.round(appt.remaining_balance * 100)) e.amount = "Full payment is required.";
     if (!form.reference.trim()) e.reference = "Reference number is required.";
     if (!form.payment_date) e.payment_date = "Payment date is required.";
     if (!form.proof) e.proof = "Upload a screenshot of your transaction.";
@@ -507,7 +489,7 @@ function PaymentStep({ appt, settings, onComplete }) {
         appointment_id: appt.id,
         client_id: user.id,
         amount: amt,
-        type: "down_payment",
+        type: "full",
         reference_number: form.reference,
         payment_date: form.payment_date,
         proof: form.proof,
@@ -529,17 +511,17 @@ function PaymentStep({ appt, settings, onComplete }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-1">Pay Down Payment</h2>
+        <h2 className="text-lg font-semibold text-gray-900 mb-1">Pay in Full</h2>
         <p className="text-gray-500 text-sm">
           Use the studio's verified payment QR image or official payment details, then upload the transaction screenshot.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="pp-book-summary-grid">
         {/* QR Code panel */}
-        <div className="bg-white border border-gray-200 rounded-2xl p-6 flex flex-col items-center gap-4">
+        <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 flex flex-col items-center gap-4 self-start">
           <div className="text-xs text-gray-500 uppercase tracking-wider font-medium self-start">Official Studio Payment QR</div>
-          <StudioPaymentQR />
+          <StudioPaymentQR size={190} />
           <div className="text-center">
             {paymentNumber && <div className="font-mono text-lg font-bold text-gray-900">{paymentNumber}</div>}
             <div className="text-gray-500 text-sm">{studioName}</div>
@@ -560,8 +542,8 @@ function PaymentStep({ appt, settings, onComplete }) {
               <span className="font-mono text-gray-900">₱{appt.total_price.toLocaleString()}</span>
             </div>
             <div className="flex justify-between font-semibold pt-1.5 border-t border-gray-200">
-              <span className="text-gray-900">Down Payment Due</span>
-              <span className="text-gray-900 font-mono">₱{(appt.down_payment || appt.remaining_balance).toLocaleString()}</span>
+              <span className="text-gray-900">Full Payment Due</span>
+              <span className="text-gray-900 font-mono">₱{appt.remaining_balance.toLocaleString()}</span>
             </div>
           </div>
 
@@ -572,7 +554,7 @@ function PaymentStep({ appt, settings, onComplete }) {
                 type="number"
                 value={form.amount}
                 min="1"
-                onChange={(e) => { setForm((f) => ({ ...f, amount: e.target.value })); setErrors({}); }}
+                readOnly
                 className="w-full bg-gray-50 border border-gray-200 focus:border-gray-400 text-gray-900 px-4 py-3 rounded-xl outline-none text-sm transition-colors"
               />
               {errors.amount && <p className="text-red-500 text-xs mt-1">{errors.amount}</p>}
@@ -643,6 +625,7 @@ function PaymentStep({ appt, settings, onComplete }) {
             >
               {submitting ? "Submitting…" : "Submit Payment Proof"}
             </button>
+            <p className="text-xs text-gray-500">Your booking has been reserved. If you leave this page, you can finish payment from My Bookings.</p>
           </form>
         </div>
       </div>
@@ -660,35 +643,37 @@ function ConfirmationStep({ appt }) {
   const qrValue = appt.qr_payload; // Signed QR supplied by the backend; never construct locally.
 
   return (
-    <div className="text-center flex flex-col items-center gap-6 py-4">
-      <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center">
+    <div className="text-center flex flex-col items-center gap-4 py-3">
+      <div className="w-12 h-12 bg-emerald-100 rounded-full flex items-center justify-center">
         <svg className="w-8 h-8 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
         </svg>
       </div>
       <div>
         <h2 className="text-xl font-semibold text-gray-900 mb-2">Booking Submitted!</h2>
-        <p className="text-gray-500 text-sm max-w-sm mx-auto">
+        <p className="text-gray-500 text-sm max-w-xl mx-auto">
           Your booking and payment proof have been submitted. Our team will verify your payment
           and confirm your appointment within 24 hours.
         </p>
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-2xl p-5 w-full max-w-xs">
+      <div className="pp-book-summary-grid w-full max-w-3xl">
+      <div className="bg-white border border-gray-200 rounded-2xl p-4">
         <div className="text-gray-500 text-xs uppercase tracking-wider mb-2">Tracking Number</div>
         <div className="tracking-number text-xl font-bold text-gray-900 mb-4">{appt.tracking_number}</div>
         <div className="text-gray-500 text-sm mb-1">{dateDisplay}</div>
         <div className="text-gray-500 text-sm">{appt.time}</div>
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-2xl p-5 flex flex-col items-center gap-3 w-full max-w-xs">
+      <div className="bg-white border border-gray-200 rounded-2xl p-4 flex flex-col items-center gap-3">
         <div className="text-gray-500 text-xs uppercase tracking-wider">Booking Check-in</div>
-        {appt.status !== "confirmed" && <p className="text-sm text-amber-700 text-center">The scannable QR will appear in My Bookings once the studio confirms your booking and payment.</p>}
-        {appt.status === "confirmed" && qrValue && <div className="bg-white border border-gray-100 rounded-xl p-3"><QRCodeSVG value={qrValue} size={140} fgColor="#111827" bgColor="#ffffff" level="M" /></div>}
+        {(appt.status !== "confirmed" || !["verified","fully_paid"].includes(appt.payment_status)) && <p className="text-sm text-amber-700 text-center">The scannable QR will appear in My Bookings once the studio confirms your booking and payment.</p>}
+        {appt.status === "confirmed" && ["verified","fully_paid"].includes(appt.payment_status) && qrValue && <div className="pp-qr-paper bg-white border border-gray-100 rounded-xl p-3"><QRCodeSVG value={qrValue} size={140} fgColor="#111827" bgColor="#ffffff" level="M" /></div>}
         <p className="text-gray-400 text-xs text-center leading-relaxed">Open My Bookings on session day for your current, verified QR code. Do not use an old screenshot after an account security reset.</p>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3 w-full max-w-xs">
+      </div>
+      <div className="flex flex-col sm:flex-row gap-3 w-full max-w-md">
         <button
           onClick={() => navigate("/client/appointments")}
           className="flex-1 bg-gray-900 hover:bg-gray-800 text-white font-semibold py-3 rounded-xl text-sm transition-colors"
@@ -714,6 +699,9 @@ export default function BookingWizard() {
   const navigate = useNavigate();
 
   const [step, setStep] = useState(0);
+  const [completed, setCompleted] = useState(false);
+  const contentRef = useRef(null);
+  useEffect(() => { contentRef.current?.scrollIntoView({ block: "start", behavior: "instant" }); }, [step, completed]);
   const [selectedPackage, setSelectedPackage] = useState(null);
   const [selectedDate, setSelectedDate] = useState("");
   const [selectedTime, setSelectedTime] = useState("");
@@ -723,6 +711,7 @@ export default function BookingWizard() {
   const [addonObjects, setAddonObjects] = useState([]);
   const [fieldErrors, setFieldErrors] = useState({});
   const [createdAppt, setCreatedAppt] = useState(null);
+  const stepFade = useContentFade(`${step}:${completed}:${createdAppt?.id ?? ""}`, 350);
   const [submitting, setSubmitting] = useState(false);
   const [settings, setSettings] = useState(null);
 
@@ -733,25 +722,18 @@ export default function BookingWizard() {
   }, []);
 
   const total = selectedPackage
-    ? selectedPackage.price + addonObjects.reduce((s, a) => s + a.price, 0)
+    ? Number(selectedPackage.price) + addonObjects.reduce((s, a) => s + Number(a.price), 0)
     : 0;
 
-  const downPayment = settings
-    ? settings.down_payment_type === "percentage"
-      ? Math.round(total * (settings.down_payment_value / 100))
-      : (settings.down_payment_value || 0)
-    : 0;
 
   const toggleAddon = (id, addonObj) => {
-    setSelectedAddonIds((prev) => {
-      if (prev.includes(id)) {
-        setAddonObjects((objs) => objs.filter((a) => a.id !== id));
-        return prev.filter((a) => a !== id);
-      } else {
-        if (addonObj) setAddonObjects((objs) => [...objs, addonObj]);
-        return [...prev, id];
-      }
-    });
+    if (selectedAddonIds.includes(id)) {
+      setSelectedAddonIds(ids => ids.filter(v => v !== id));
+      setAddonObjects(objs => objs.filter(a => a.id !== id));
+    } else {
+      setSelectedAddonIds(ids => [...ids, id]);
+      if (addonObj) setAddonObjects(objs => [...objs, addonObj]);
+    }
   };
 
   const canNext = () => {
@@ -773,7 +755,7 @@ export default function BookingWizard() {
   };
 
   const handleCreateAppointment = async () => {
-    if (!user || !selectedPackage || !selectedDate || !selectedTime) return;
+    if (!user || !selectedPackage || !selectedDate || !selectedTime || submitting || createdAppt) return;
     setSubmitting(true);
 
     try {
@@ -787,8 +769,9 @@ export default function BookingWizard() {
       });
 
       setCreatedAppt(appt);
-      setStep(5);
-      toast("Booking created! Please pay your down payment.", "info");
+      setStep(3);
+      contentRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+      toast("Booking created! Please submit your full payment.", "info");
     } catch (err) {
       toast(err.message || "Failed to create booking. Please try again.", "error");
     } finally {
@@ -797,17 +780,17 @@ export default function BookingWizard() {
   };
 
   const renderStep = () => {
-    if (step === 6 && createdAppt) return <ConfirmationStep appt={createdAppt} />;
-    if (step === 5 && createdAppt) {
+    if (completed && createdAppt) return <ConfirmationStep appt={createdAppt} />;
+    if (step === 3 && createdAppt) {
       return (
         <PaymentStep
           appt={createdAppt}
           settings={settings}
-          onComplete={() => setStep(6)}
+          onComplete={() => setCompleted(true)}
         />
       );
     }
-    if (step === 4 && selectedPackage && selectedDate && selectedTime) {
+    if (step === 3 && selectedPackage && selectedDate && selectedTime) {
       return (
         <SummaryStep
           pkg={selectedPackage}
@@ -818,29 +801,17 @@ export default function BookingWizard() {
           selectedAddonIds={selectedAddonIds}
           addonObjects={addonObjects}
           total={total}
-          downPayment={downPayment}
           settings={settings}
-        />
-      );
-    }
-    if (step === 3) {
-      return (
-        <AddonStep
-          selected={selectedAddonIds}
-          onToggle={toggleAddon}
         />
       );
     }
     if (step === 2 && selectedPackage) {
       return (
-        <DetailsStep
-          pkg={selectedPackage}
-          numPeople={numPeople}
-          setNumPeople={setNumPeople}
-          specialRequests={specialRequests}
-          setSpecialRequests={setSpecialRequests}
-          errors={fieldErrors}
-        />
+        <div className="pp-book-summary-grid">
+          <DetailsStep pkg={selectedPackage} numPeople={numPeople} setNumPeople={setNumPeople}
+            specialRequests={specialRequests} setSpecialRequests={setSpecialRequests} errors={fieldErrors} />
+          <div className="pp-book-addons"><AddonStep selected={selectedAddonIds} onToggle={toggleAddon} /></div>
+        </div>
       );
     }
     if (step === 1) {
@@ -856,53 +827,54 @@ export default function BookingWizard() {
     return (
       <PackageStep
         selected={selectedPackage}
-        onSelect={(p) => { setSelectedPackage(p); setSelectedAddonIds([]); setAddonObjects([]); }}
+        onSelect={(p) => { if (selectedPackage?.id !== p.id) { setSelectedPackage(p); setSelectedAddonIds([]); setAddonObjects([]); setNumPeople(n => Math.min(n, p.max_people)); } }}
       />
     );
   };
 
-  const showNav = step < 5;
+  const showNav = !createdAppt && !completed;
   const studioAddress = settings?.studio_address || "";
 
   return (
-    <div className="animate-fade-in max-w-3xl">
-      <div className="mb-8">
+    <div className="animate-fade-in pp-book-wizard">
+      <div className="mb-5">
         <h1 className="text-2xl font-semibold text-gray-900">New Booking</h1>
         <p className="text-gray-500 text-sm mt-1">
           Book your portrait session{studioAddress ? ` at ${studioAddress}` : ""}.
         </p>
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 card-shadow">
-        <StepIndicator current={step} />
-        <div className="min-h-[360px]">
+      <div ref={contentRef} className="pp-book-shell scroll-mt-20 bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 card-shadow">
+        <StepIndicator current={step} completed={completed} />
+        <div ref={stepFade} className="pp-book-step">
           {renderStep()}
         </div>
 
         {showNav && (
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 mt-8 pt-6 border-t border-gray-100">
+          <div className="pp-book-nav flex flex-row items-center justify-between gap-3 mt-5 py-3 border-t border-gray-100 sticky bottom-0 z-10 bg-white rounded-b-xl">
             <button
+              disabled={submitting}
               onClick={() => step === 0 ? navigate("/client/dashboard") : setStep((s) => s - 1)}
-              className="w-full sm:w-auto px-5 py-2.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl text-sm transition-colors"
+              className="min-w-[92px] px-5 py-2.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl text-sm transition-colors"
             >
               {step === 0 ? "Cancel" : "Back"}
             </button>
 
-            {step < 4 ? (
+            {step < 3 ? (
               <button
                 onClick={handleNext}
                 disabled={!canNext()}
-                className="w-full sm:w-auto px-6 py-2.5 bg-gray-900 hover:bg-gray-800 disabled:opacity-40 text-white font-semibold rounded-xl text-sm transition-colors"
+                className="min-w-[104px] px-6 py-2.5 bg-gray-900 hover:bg-gray-800 disabled:opacity-40 text-white font-semibold rounded-xl text-sm transition-colors"
               >
-                Next
+                {step === 0 ? "Continue to Schedule" : "Next"}
               </button>
             ) : (
               <button
                 onClick={handleCreateAppointment}
                 disabled={submitting}
-                className="w-full sm:w-auto px-6 py-2.5 bg-gray-900 hover:bg-gray-800 disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-colors"
+                className="min-w-[104px] px-6 py-2.5 bg-gray-900 hover:bg-gray-800 disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-colors"
               >
-                {submitting ? "Creating…" : "Confirm Booking"}
+                {submitting ? "Creating…" : "Confirm & Pay"}
               </button>
             )}
           </div>

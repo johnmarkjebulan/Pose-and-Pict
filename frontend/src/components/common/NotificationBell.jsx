@@ -3,16 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { notificationsApi } from "../../services/api";
 import { notificationLink } from "../../utils/notificationLink";
 
-function timeAgo(iso) {
-  const diff = Date.now() - new Date(iso).getTime();
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return "Just now";
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  return d === 1 ? "Yesterday" : `${d} days ago`;
-}
+import { notificationTime } from "../../utils/date";
 
 export default function NotificationBell({ role = "client" }) {
   const navigate = useNavigate();
@@ -88,7 +79,7 @@ export default function NotificationBell({ role = "client" }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] sm:w-80 max-w-sm bg-white border border-gray-200 rounded-2xl shadow-xl z-50 overflow-hidden">
+        <div className="pp-content-enter absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] sm:w-80 max-w-sm bg-white border border-gray-200 rounded-2xl shadow-xl z-50 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-gray-900 text-sm">Notifications</span>
@@ -111,7 +102,7 @@ export default function NotificationBell({ role = "client" }) {
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold text-gray-900 truncate">{item.title}</p>
                     <p className="text-xs text-gray-500 mt-1 line-clamp-2">{item.message}</p>
-                    <p className="text-[10px] text-gray-400 mt-1.5">{timeAgo(item.created_at)}</p>
+                    <p className="text-[10px] text-gray-400 mt-1.5">{notificationTime(item.created_at)}</p>
                   </div>
                 </div>
               </button>

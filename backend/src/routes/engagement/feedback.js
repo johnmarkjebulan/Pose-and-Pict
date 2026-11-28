@@ -18,6 +18,7 @@ router.get('/', authenticate, async (req, res, next) => {
       include: [
         { model: Appointment, as: 'appointment', attributes: ['id', 'tracking_number', 'date', 'time'], required: false },
         { model: User, as: 'client', attributes: ['id', 'name', 'email'] },
+        { model: User, as: 'reply_author', attributes: ['id', 'name', 'role'], required: false },
       ],
       order: [['created_at', 'DESC']],
     });

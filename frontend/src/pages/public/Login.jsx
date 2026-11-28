@@ -41,7 +41,7 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex">
+    <div className="pp-auth-page min-h-screen flex">
       {/* Left photo panel */}
       <div className="auth-photo-panel hidden lg:flex flex-1 relative overflow-hidden">
         <img

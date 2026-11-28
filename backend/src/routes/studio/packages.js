@@ -1,9 +1,9 @@
 const router = require('express').Router();
-const { Package, Appointment, Addon } = require('../../models');
+const { sequelize, Package, Appointment, Addon } = require('../../models');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { logActivity } = require('../../utils/activityLog');
 
-const PACKAGE_FIELDS = ['name', 'description', 'price', 'duration', 'max_people', 'edited_photos', 'printed_photos', 'services', 'image_url', 'image_data', 'active'];
+const PACKAGE_FIELDS = ['name', 'description', 'price', 'duration', 'max_people', 'printed_photos', 'services', 'image_url', 'image_data'];
 const ADDON_FIELDS = ['name', 'description', 'price', 'active'];
 
 function pick(body, fields) {
@@ -40,7 +40,7 @@ function validatePackage(data, { partial = false } = {}) {
       data[field] = field === 'price' ? value : Math.trunc(value);
     }
   }
-  for (const field of ['edited_photos', 'printed_photos']) {
+  for (const field of ['printed_photos']) {
     if (data[field] !== undefined) data[field] = Math.max(0, Math.trunc(Number(data[field]) || 0));
   }
   if (data.description !== undefined) data.description = String(data.description || '').trim().slice(0, 3000);
@@ -156,7 +156,7 @@ router.post('/', authenticate, requireAdmin, async (req, res, next) => {
     const error = validatePackage(data);
     if (error) return res.status(400).json({ error });
     validatePackageImage(data);
-    const pkg = await Package.create(data);
+    const pkg = await Package.create({ ...data, active: true });
     await logActivity(req, 'PACKAGE_CREATE', `Created package ${pkg.name}`, 'package', pkg.id);
     res.status(201).json({ package: pkg });
   } catch (err) { next(err); }
@@ -179,12 +179,18 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
 
 router.delete('/:id', authenticate, requireAdmin, async (req, res, next) => {
   try {
-    const count = await Appointment.count({ where: { package_id: req.params.id } });
-    if (count > 0) return res.status(409).json({ error: 'Package has bookings — deactivate it instead', bookings: count });
-    const pkg = await Package.findByPk(req.params.id);
-    if (!pkg) return res.status(404).json({ error: 'Package not found' });
-    const pkgName = pkg.name;
-    await pkg.destroy();
+    const result = await sequelize.transaction(async transaction => {
+      const pkg = await Package.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!pkg) return { missing: true };
+      const count = await Appointment.count({ where: { package_id: pkg.id }, transaction });
+      if (count > 0) return { count };
+      const name = pkg.name;
+      await pkg.destroy({ transaction });
+      return { name };
+    });
+    if (result.missing) return res.status(404).json({ error: 'Package not found' });
+    if (result.count) return res.status(409).json({ error: 'Cannot delete this package because existing bookings reference it. Booking and payment history must be preserved.', bookings: result.count });
+    const pkgName = result.name;
     await logActivity(req, 'PACKAGE_DELETE', `Deleted package ${pkgName}`, 'package', req.params.id);
     res.json({ success: true });
   } catch (err) { next(err); }

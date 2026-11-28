@@ -33,46 +33,5 @@ Thumbs.db
 backend/uploads/*
 !backend/uploads/README.md
 
-# Dependencies
-node_modules/
-
-# Environment variables
-.env
-.env.*
-!.env.example
-
-# Build files
-dist/
-build/
-
-# Certificates
-*.pem
-*.key
-frontend/certs/
-
-# Private uploads
-backend/uploads/
-
-# Backups
-*.bak
-*.dump
-*.zip
-
-# Logs
-*.log
-
-
-node_modules/
-.env
-.env.*
-!.env.example
-dist/
-build/
-*.pem
-*.key
-frontend/certs/
-backend/uploads/
-*.zip
-*.bak
-*.dump
-*.log
+# Private user uploads
+/backend/uploads/

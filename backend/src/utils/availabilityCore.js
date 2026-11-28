@@ -1,5 +1,6 @@
 const { dateKeyInTimeZone, isValidTime, weekdayKey, minutesFromTime, timeFromMinutes } = require('./dateTime');
 
+const WHOLE_DAY = 'ALL_DAY';
 const OCCUPYING_STATUSES = [
   'pending',
   'confirmed',
@@ -64,6 +65,7 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
   const settings = normalizeSettings(settingsInput);
   const today = dateKeyInTimeZone();
   const overrideMap = new Map(schedules.map((s) => [s.time, s.toJSON ? s.toJSON() : s]));
+  const wholeDayBlocked = Boolean(overrideMap.get(WHOLE_DAY)?.blocked);
   const generated = generateDefaultSlots(date, settings);
   const special = schedules
     .filter((s) => !(s.toJSON ? s.toJSON() : s).blocked)
@@ -73,11 +75,11 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
 
   const occupying = appointments.filter((a) => OCCUPYING_STATUSES.includes(a.status));
   const dailyBooked = occupying.length;
-  const dailyRemaining = Math.max(0, settings.daily_capacity - dailyBooked);
+  const dailyRemaining = wholeDayBlocked ? 0 : Math.max(0, settings.daily_capacity - dailyBooked);
 
   const slots = times.map((time) => {
     const override = overrideMap.get(time);
-    const blocked = Boolean(override?.blocked);
+    const blocked = wholeDayBlocked || Boolean(override?.blocked);
     const capacity = Math.max(1, Number(override?.max_capacity || settings.slot_capacity));
     const booked = occupying.filter((a) => a.time === time).length;
     const slotRemaining = Math.max(0, capacity - booked);
@@ -100,7 +102,7 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
     const value = s.toJSON ? s.toJSON() : s;
     return !value.blocked;
   });
-  const closed = date < today || ((baseClosed || generated.length === 0) && !hasSpecialOpening) || slots.length === 0;
+  const closed = wholeDayBlocked || date < today || ((baseClosed || generated.length === 0) && !hasSpecialOpening) || slots.length === 0;
   const full = !closed && (dailyRemaining <= 0 || openSlots.length === 0);
   const limited = !closed && !full && (
     dailyRemaining <= Math.ceil(settings.daily_capacity / 2) ||
@@ -111,6 +113,7 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
     date,
     weekday: day,
     closed,
+    whole_day_blocked: wholeDayBlocked,
     full,
     status: closed ? 'closed' : full ? 'full' : limited ? 'limited' : 'available',
     daily_capacity: settings.daily_capacity,
@@ -123,4 +126,4 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
 }
 
 
-module.exports = { OCCUPYING_STATUSES, DEFAULT_HOURS, normalizeSettings, generateDefaultSlots, computeDateAvailability };
+module.exports = { WHOLE_DAY, OCCUPYING_STATUSES, DEFAULT_HOURS, normalizeSettings, generateDefaultSlots, computeDateAvailability };

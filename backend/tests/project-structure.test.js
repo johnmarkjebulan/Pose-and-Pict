@@ -7,13 +7,13 @@ const routesRoot = path.resolve(__dirname, '../src/routes');
 const registered = {
   auth: 'identity/auth', users: 'identity/users',
   appointments: 'bookings/appointments', availability: 'bookings/availability',
-  schedules: 'bookings/schedules', 'photo-workflows': 'bookings/photo-workflows',
+  schedules: 'bookings/schedules',
   payments: 'billing/payments', packages: 'studio/packages', settings: 'studio/settings',
   posts: 'engagement/posts', feedback: 'engagement/feedback', notifications: 'engagement/notifications',
   analytics: 'insights/analytics', 'activity-logs': 'insights/activity-logs', 'public-stats': 'insights/public-stats',
 };
 
-test('all API endpoint registrations retain their original prefix after folder organization', () => {
+test('all supported API routes retain their registered prefixes', () => {
   const entry = fs.readFileSync(path.join(routesRoot, 'index.js'), 'utf8');
   const lines = [...entry.matchAll(/router\.use\('\/([^']+)',\s*require\('\.\/([^']+)'\)\)/g)];
   assert.equal(lines.length, Object.keys(registered).length);

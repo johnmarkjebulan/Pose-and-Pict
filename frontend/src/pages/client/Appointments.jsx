@@ -1,3 +1,4 @@
+import SessionStatus from "../../components/common/SessionStatus";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
@@ -12,7 +13,7 @@ export default function ClientAppointments() {
   const { toast } = useToast();
   const [appointments, setAppointments] = useState([]);
   const [addons, setAddons] = useState([]);
-  const [settings, setSettings] = useState({ cancellation_hours: 24, reschedule_hours: 24, no_show_forfeits_downpayment: true });
+  const [settings, setSettings] = useState({ cancellation_hours: 24, reschedule_hours: 24,  });
   const [expandedQR, setExpandedQR] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
   const [actionNote, setActionNote] = useState("");
@@ -39,7 +40,7 @@ export default function ClientAppointments() {
 
   useEffect(() => {
     load();
-    const poll = window.setInterval(() => { if (!document.hidden) appointmentsApi.getAll().then((rows) => setAppointments(rows.sort((a,b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""))))).catch(() => {}); }, 20000);
+    const poll = window.setInterval(() => { if (!document.hidden) appointmentsApi.getAll().then((rows) => setAppointments(rows.sort((a,b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""))))).catch(() => {}); }, 10000);
     return () => window.clearInterval(poll);
   }, [user]);
 
@@ -51,22 +52,6 @@ export default function ClientAppointments() {
     ["completed", "cancelled", "no_show"].includes(a.status)
   );
 
-  const getQueueInfo = (appt) => {
-    if (!appt.queue_number) return null;
-    const today = studioToday();
-    if (appt.date !== today) return null;
-    const todayQueue = appointments.filter(a => a.date === today && a.queue_number);
-    const nowServing = todayQueue.find(a => a.status === "now_serving");
-    const myPos = todayQueue.findIndex(a => a.id === appt.id);
-    const ahead = myPos > 0 ? todayQueue.slice(0, myPos).filter(a => !["completed", "cancelled", "no_show"].includes(a.status)).length : 0;
-    return {
-      queueNumber: appt.queue_number,
-      nowServingNum: nowServing?.queue_number ?? null,
-      isNowServing: appt.status === "now_serving",
-      ahead,
-      estimated: ahead * 45,
-    };
-  };
 
   const canCancel = (appt) => {
     if (!["pending", "confirmed", "rescheduled"].includes(appt.status)) return false;
@@ -115,8 +100,7 @@ export default function ClientAppointments() {
   const renderAppt = (appt) => {
     const pkg = appt.package;
     const apptAddons = addons.filter(a => appt.addon_ids && appt.addon_ids.includes(a.id));
-    const queueInfo = getQueueInfo(appt);
-    const showQR = ["confirmed", "rescheduled", "checked_in", "waiting", "now_serving"].includes(appt.status) && Boolean(appt.qr_payload);
+    const showQR = ["verified","fully_paid"].includes(appt.payment_status) && ["confirmed", "rescheduled", "checked_in", "waiting", "now_serving"].includes(appt.status) && Boolean(appt.qr_payload);
     const qrValue = appt.qr_payload;
     const qrExpanded = expandedQR === appt.id;
     const cancelable = canCancel(appt);
@@ -140,7 +124,7 @@ export default function ClientAppointments() {
           </div>
         </div>
 
-        {appt.status === 'completed' && <div className="mx-4 mt-4 sm:mx-6 rounded-xl bg-indigo-50 border border-indigo-100 p-4"><p className="text-sm font-semibold text-indigo-900">{({editing:'Editing Your Photos',ready_for_release:'Ready for Final Release',released:'Your Photo Gallery is Ready!'})[appt.photoWorkflow?.stage] || 'Editing Your Photos'}</p><p className="mt-1 text-xs text-indigo-700">{appt.photoWorkflow?.stage==='released'?'Your gallery is available below.':'Updates appear here as our team processes your pictures.'}</p>{appt.photoWorkflow?.stage==='released'&&appt.photoWorkflow?.gallery_url&&<a href={appt.photoWorkflow.gallery_url} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-xs font-semibold underline">Open My Photo Gallery ↗</a>}</div>}
+        {appt.status === 'completed' && <p className="mx-4 mt-4 text-sm text-gray-500">Your session is complete. Thank you for visiting the studio!</p>}
         <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
           {/* Left column */}
           <div className="flex flex-col gap-5">
@@ -193,7 +177,7 @@ export default function ClientAppointments() {
                   </button>
                 ) : ["pending", "confirmed", "rescheduled"].includes(appt.status) && hoursUntil > 0 ? (
                   <div className="px-4 py-2.5 rounded-xl border border-orange-200 bg-orange-50 text-orange-700 text-xs leading-relaxed">
-                    <span className="font-medium">Cancellation window has passed.</span> Contact the studio directly. Note: down payment may be non-refundable per our {settings.cancellation_hours}-hour policy.
+                    <span className="font-medium">Cancellation window has passed.</span> Contact the studio directly. Ask the studio about any applicable refund.
                   </div>
                 ) : null}
               </div>
@@ -210,10 +194,6 @@ export default function ClientAppointments() {
                 <span className="text-gray-900 font-mono font-semibold">₱{appt.total_price.toLocaleString()}</span>
               </div>
               <div className="flex justify-between text-sm mb-2">
-                <span className="text-gray-500">Down Payment</span>
-                <span className="text-gray-700 font-mono">₱{appt.down_payment.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-sm mb-2">
                 <span className="text-gray-500">Amount Paid</span>
                 <span className="text-emerald-600 font-mono">₱{appt.amount_paid.toLocaleString()}</span>
               </div>
@@ -225,30 +205,7 @@ export default function ClientAppointments() {
               </div>
             </div>
 
-            {/* Queue tracker (today only) */}
-            {queueInfo && (
-              <div className={`border rounded-xl p-4 ${queueInfo.isNowServing ? "bg-emerald-50 border-emerald-200" : "bg-purple-50 border-purple-200"}`}>
-                <div className="flex items-center gap-2 mb-3">
-                  {queueInfo.isNowServing
-                    ? <><span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /><span className="text-emerald-700 text-xs font-semibold uppercase tracking-wider">Taking Pictures — Session Active!</span></>
-                    : <><span className="w-2 h-2 rounded-full bg-purple-400" /><span className="text-purple-700 text-xs font-semibold uppercase tracking-wider">Queue Status</span></>
-                  }
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {[
-                    { label: "Your Number", value: `#${queueInfo.queueNumber}`, highlight: true },
-                    { label: "Taking Pictures", value: queueInfo.nowServingNum !== null ? `#${queueInfo.nowServingNum}` : "—", highlight: false },
-                    { label: "Ahead of You", value: String(queueInfo.ahead), highlight: false },
-                    { label: "Est. Wait", value: queueInfo.ahead === 0 ? "—" : `~${queueInfo.estimated} min`, highlight: false },
-                  ].map(({ label, value, highlight }) => (
-                    <div key={label} className="text-center">
-                      <div className={`text-xl font-bold font-mono ${highlight ? (queueInfo.isNowServing ? "text-emerald-700" : "text-purple-700") : "text-gray-800"}`}>{value}</div>
-                      <div className="text-gray-500 text-xs mt-0.5">{label}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {appt.date === studioToday() && <SessionStatus appointment={appt} />}
 
             {/* Check-in QR code */}
             {showQR && (
@@ -263,10 +220,10 @@ export default function ClientAppointments() {
                 </button>
                 {qrExpanded && (
                   <div className="p-5 flex flex-col items-center gap-3 border-t border-gray-100">
-                    <div className="bg-white border border-gray-100 rounded-xl p-3">
+                    <div className="pp-qr-paper bg-white border border-gray-100 rounded-xl p-3">
                       <QRCodeSVG value={qrValue} size={210} fgColor="#111827" bgColor="#ffffff" level="M" />
                     </div>
-                    <p className="text-gray-400 text-xs text-center leading-relaxed">Show this secure QR to Admin or Staff. They verify your booking, then tap Start Photo Session. QR scans do not start your session automatically.</p>
+                    <p className="text-gray-400 text-xs text-center leading-relaxed">Show this secure QR to Admin or Staff. They verify your booking and check you in before starting your session. QR scans do not start your session automatically.</p>
                   </div>
                 )}
               </div>
@@ -277,7 +234,7 @@ export default function ClientAppointments() {
             )}
             {/* CTA buttons */}
             {appt.payment_status === "payment_required" && (
-              <Link to="/client/payments"
+              <Link to="/client/bookings"
                 className="block text-center bg-gray-900 hover:bg-gray-800 text-white font-semibold py-3 rounded-xl text-sm transition-colors">
                 Upload Payment Proof →
               </Link>
@@ -290,7 +247,7 @@ export default function ClientAppointments() {
             {appt.payment_status === "rejected" && (
               <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3">
                 <p className="text-red-700 text-sm font-medium mb-1">Payment rejected</p>
-                <Link to="/client/payments" className="text-red-600 text-xs underline">Upload a new proof →</Link>
+                <Link to="/client/bookings" className="text-red-600 text-xs underline">Upload a new proof →</Link>
               </div>
             )}
           </div>
@@ -351,11 +308,6 @@ export default function ClientAppointments() {
                 : `This will notify the admin that you'd like to reschedule ${confirmingAppt.tracking_number}.`}
             </p>
 
-            {confirmAction.type === "cancel" && settings.no_show_forfeits_downpayment && (
-              <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 mb-4 text-xs text-orange-700 leading-relaxed">
-                <strong>Policy notice:</strong> Down payments may be non-refundable for late cancellations. Approved cancellations made more than {settings.cancellation_hours} hours in advance may be eligible for a refund at the admin's discretion.
-              </div>
-            )}
 
             <div className="mb-4">
               <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">

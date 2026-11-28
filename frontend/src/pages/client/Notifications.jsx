@@ -1,3 +1,4 @@
+import { notificationTime } from "../../utils/date";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { notificationLink } from "../../utils/notificationLink";
@@ -92,7 +93,7 @@ export default function ClientNotifications() {
                 </div>
                 <p className={`text-xs mt-1 leading-relaxed ${n.read ? "text-gray-400" : "text-gray-600"}`}>{n.message}</p>
                 <p className="text-gray-400 text-xs mt-2">
-                  {new Date(n.created_at).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  {notificationTime(n.created_at)}
                 </p>
               </div>
             </div>

@@ -39,8 +39,8 @@ test('development CORS accepts private LAN and rejects Internet origins', () => 
 
 test('payments surface source failures and offer retry', () => {
   const payments = read('pages/client/Payments.jsx');
-  assert.match(payments, /Promise\.allSettled/);
-  assert.match(payments, /setLoadError\(problems\.join/);
-  assert.match(payments, /Retry Loading/);
+  assert.match(payments, /paymentsApi\.getAll/);
+  assert.match(payments, /catch\(e\)\{setError/);
+  assert.match(payments, /onClick=\{load\}[^>]*>Retry/);
   assert.doesNotMatch(payments, /toast\("Failed to load data\."/);
 });

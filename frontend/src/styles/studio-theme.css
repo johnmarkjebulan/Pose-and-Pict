@@ -1,0 +1,345 @@
+/* Shared Pose & Pics cinematic palette. Scoped to application portals and auth. */
+:root{--pp-brand-ink:#0b0b0d;--pp-brand-accent:#d6ae98;--pp-brand-canvas:#151416;--pp-brand-surface:#211e20;--pp-brand-text:#f2eeeb;--pp-brand-muted:#c1b8b5;--pp-brand-border:#423a3b;--studio-ink:#0b0b0d;--studio-amber:#d6ae98;--studio-warm:rgba(214,174,152,.06);--studio-cool:rgba(214,174,152,.035)}
+.pp-portal,.pp-auth-page{color:var(--pp-brand-text);background:var(--pp-brand-canvas);color-scheme:dark;font-family:Inter,Arial,sans-serif;--font-display:Inter,Arial,sans-serif}
+.pp-portal .font-display,.pp-auth-page .font-display{font-family:Inter,Arial,sans-serif;letter-spacing:-.025em}
+.pp-portal .pp-sidebar{background:#0b0b0d;border-right:1px solid #30292b}
+.pp-portal .portal-canvas,.pp-auth-page .auth-form-panel{background:#151416;color:var(--pp-brand-text)}
+.pp-portal .portal-canvas::before,.pp-portal .portal-canvas::after,.pp-auth-page .auth-form-panel::before,.pp-auth-page .auth-form-panel::after{animation:none;background:none}
+.pp-auth-page .auth-photo-panel::after{background:linear-gradient(140deg,#100e1040,#0b0b0dcc)}
+.pp-auth-page .auth-light-leak{background:#d6ae9820}
+.pp-portal .card-shadow,.pp-portal .card-shadow-md{box-shadow:0 4px 14px #0002}
+.pp-portal :focus-visible,.pp-auth-page :focus-visible{outline:2px solid #d6ae98;outline-offset:2px}
+.pp-portal ::-webkit-scrollbar-thumb,.pp-auth-page ::-webkit-scrollbar-thumb{background:#5c5050}
+.pp-portal .pp-sidebar a,.pp-portal .pp-sidebar button{font-size:13px}
+.pp-portal .pp-sidebar a[class~="bg-white/10"]{background:#352a29;border:1px solid #604b44}
+.pp-portal .pp-sidebar a:not([class~="bg-white/10"]){border:1px solid transparent}
+.pp-portal .pp-sidebar [class~="text-white/25"]{color:#a59994}
+.pp-portal .pp-sidebar [class~="text-white/30"],.pp-portal .pp-sidebar [class~="text-white/35"],.pp-portal .pp-sidebar [class~="text-white/40"],.pp-portal .pp-sidebar [class~="text-white/45"]{color:#b7ada8}
+.pp-portal .pp-sidebar [class~="text-white/50"]{color:#c1b8b5}
+.pp-portal .pp-sidebar [class~="text-amber-400"]{color:#d6ae98}
+.pp-portal .pp-qr-paper{background:#fff!important;color-scheme:light}
+.pp-portal .recharts-legend-item-text{color:#c1b8b5!important}
+.pp-portal .recharts-default-tooltip{background:#272223!important;border-color:#4a4040!important;color:#f2eeeb!important}
+.pp-portal .recharts-tooltip-label,.pp-portal .recharts-tooltip-item{color:#f2eeeb!important}
+.pp-toast[class~="bg-emerald-600"]{background:#3b594a}.pp-toast[class~="bg-red-600"]{background:#79464a}.pp-toast[class~="bg-amber-500"]{background:#785749}.pp-toast[class~="bg-gray-700"]{background:#403738}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-amber-400"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-amber-500"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-orange-500"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-yellow-400"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-amber-400"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-amber-600"]:hover{background-color:#775744}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-amber-50"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-amber-50/60"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-amber-500/20"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-orange-100"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-orange-50"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-yellow-50"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-amber-100"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-orange-100"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-yellow-100"]:hover{background-color:#30251e}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-blue-400"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-blue-500"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-cyan-600"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-purple-400"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-sky-600"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-cyan-700"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-sky-700"]:hover{background-color:#6d5147}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-blue-50"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-indigo-50"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-pink-50"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-purple-50"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-blue-100"]:hover{background-color:#30282a}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-emerald-100"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-emerald-50"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-teal-50"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-emerald-100"]:hover{background-color:#22312b}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-emerald-400"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-emerald-500"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-emerald-600"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-emerald-700"]:hover{background-color:#42604e}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-100"],
+:is(.pp-portal,.pp-auth-page) [class~="disabled:bg-gray-100"]:disabled,
+:is(.pp-portal,.pp-auth-page) [class~="file:bg-gray-100"]::file-selector-button,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-gray-100"]:hover{background-color:#1b191b}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-200"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-300"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-gray-200"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-gray-300"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:file:bg-gray-200"]:hover::file-selector-button{background-color:#3c3436}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-400"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-600"]{background-color:#625657}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-50"],
+:is(.pp-portal,.pp-auth-page) [class~="disabled:bg-gray-50"]:disabled,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-gray-50"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-gray-50/60"]:hover{background-color:#191719}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-700"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-900"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-gray-950"],
+:is(.pp-portal,.pp-auth-page) [class~="file:bg-gray-900"]::file-selector-button,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-gray-700"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-gray-800"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:file:bg-gray-800"]:hover::file-selector-button{background-color:#59443d}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-red-100"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-red-50"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-red-100"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-red-50"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-red-500/10"]:hover{background-color:#342326}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-red-300"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-red-400"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-red-500"],
+:is(.pp-portal,.pp-auth-page) [class~="bg-red-600"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-red-700"]:hover{background-color:#804b50}
+
+:is(.pp-portal,.pp-auth-page) [class~="bg-white"]{background-color:#211e20}
+
+:is(.pp-portal,.pp-auth-page) [class~="border-amber-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-amber-300"],
+:is(.pp-portal,.pp-auth-page) [class~="border-amber-400"],
+:is(.pp-portal,.pp-auth-page) [class~="border-amber-400/80"],
+:is(.pp-portal,.pp-auth-page) [class~="border-orange-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-orange-400"],
+:is(.pp-portal,.pp-auth-page) [class~="border-yellow-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-yellow-400"],
+:is(.pp-portal,.pp-auth-page) [class~="focus:border-amber-400"]:focus,
+:is(.pp-portal,.pp-auth-page) [class~="hover:border-amber-300"]:hover{border-color:#665043}
+
+:is(.pp-portal,.pp-auth-page) [class~="border-blue-100"],
+:is(.pp-portal,.pp-auth-page) [class~="border-blue-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-blue-400"],
+:is(.pp-portal,.pp-auth-page) [class~="border-cyan-400"],
+:is(.pp-portal,.pp-auth-page) [class~="border-indigo-100"],
+:is(.pp-portal,.pp-auth-page) [class~="border-indigo-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-pink-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-purple-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-purple-400"],
+:is(.pp-portal,.pp-auth-page) [class~="border-sky-400"]{border-color:#5c4845}
+
+:is(.pp-portal,.pp-auth-page) [class~="border-emerald-100"],
+:is(.pp-portal,.pp-auth-page) [class~="border-emerald-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-emerald-300"],
+:is(.pp-portal,.pp-auth-page) [class~="border-emerald-400"],
+:is(.pp-portal,.pp-auth-page) [class~="border-green-500"],
+:is(.pp-portal,.pp-auth-page) [class~="border-teal-200"]{border-color:#405d4e}
+
+:is(.pp-portal,.pp-auth-page) [class~="border-gray-100"],
+:is(.pp-portal,.pp-auth-page) [class~="border-gray-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-gray-300"],
+:is(.pp-portal,.pp-auth-page) [class~="border-gray-50"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:border-gray-300"]:hover{border-color:#423a3b}
+
+:is(.pp-portal,.pp-auth-page) [class~="border-gray-400"],
+:is(.pp-portal,.pp-auth-page) [class~="border-gray-900"],
+:is(.pp-portal,.pp-auth-page) [class~="focus:border-gray-400"]:focus,
+:is(.pp-portal,.pp-auth-page) [class~="hover:border-gray-400"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:border-gray-500"]:hover{border-color:#65524c}
+
+:is(.pp-portal,.pp-auth-page) [class~="border-red-200"],
+:is(.pp-portal,.pp-auth-page) [class~="border-red-400"],
+:is(.pp-portal,.pp-auth-page) [class~="border-red-600"]{border-color:#694045}
+
+:is(.pp-portal,.pp-auth-page) [class~="disabled:text-gray-400"]:disabled,
+:is(.pp-portal,.pp-auth-page) [class~="disabled:text-gray-500"]:disabled,
+:is(.pp-portal,.pp-auth-page) .group:hover [class~="group-hover:text-gray-500"],
+:is(.pp-portal,.pp-auth-page) [class~="placeholder:text-gray-400"]::placeholder,
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-400"],
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-500"]{color:#c1b8b5}
+
+:is(.pp-portal,.pp-auth-page) [class~="focus:bg-white"]:focus{background-color:#2b2729}
+
+:is(.pp-portal,.pp-auth-page) [class~="focus:ring-amber-200"]:focus,
+:is(.pp-portal,.pp-auth-page) [class~="ring-amber-100"]{--tw-ring-color:#665043}
+
+:is(.pp-portal,.pp-auth-page) [class~="focus:ring-blue-500"]:focus{--tw-ring-color:#5c4845}
+
+:is(.pp-portal,.pp-auth-page) [class~="focus:ring-gray-200"]:focus{--tw-ring-color:#65524c}
+
+:is(.pp-portal,.pp-auth-page) .group:hover [class~="group-hover:text-gray-700"],
+:is(.pp-portal,.pp-auth-page) [class~="hover:text-gray-600"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:text-gray-700"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-700"]{color:#dfd7d4}
+
+:is(.pp-portal,.pp-auth-page) [class~="hover:bg-black"]:hover{background-color:#302829}
+
+:is(.pp-portal,.pp-auth-page) [class~="hover:text-blue-800"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="text-blue-500"],
+:is(.pp-portal,.pp-auth-page) [class~="text-blue-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-blue-700"],
+:is(.pp-portal,.pp-auth-page) [class~="text-blue-800"],
+:is(.pp-portal,.pp-auth-page) [class~="text-cyan-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-indigo-500"],
+:is(.pp-portal,.pp-auth-page) [class~="text-indigo-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-indigo-700"],
+:is(.pp-portal,.pp-auth-page) [class~="text-indigo-800/70"],
+:is(.pp-portal,.pp-auth-page) [class~="text-indigo-900"],
+:is(.pp-portal,.pp-auth-page) [class~="text-pink-500"],
+:is(.pp-portal,.pp-auth-page) [class~="text-purple-500"],
+:is(.pp-portal,.pp-auth-page) [class~="text-purple-700"],
+:is(.pp-portal,.pp-auth-page) [class~="text-purple-800"],
+:is(.pp-portal,.pp-auth-page) [class~="text-violet-500"],
+:is(.pp-portal,.pp-auth-page) [class~="text-violet-600"]{color:#dfb8a4}
+
+:is(.pp-portal,.pp-auth-page) [class~="hover:text-gray-900"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-800"],
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-900"],
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-950"]{color:#f2eeeb}
+
+:is(.pp-portal,.pp-auth-page) [class~="hover:text-red-400"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:text-red-500"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:text-red-700"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="hover:text-rose-600"]:hover,
+:is(.pp-portal,.pp-auth-page) [class~="text-red-300"],
+:is(.pp-portal,.pp-auth-page) [class~="text-red-400"],
+:is(.pp-portal,.pp-auth-page) [class~="text-red-500"],
+:is(.pp-portal,.pp-auth-page) [class~="text-red-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-red-700"],
+:is(.pp-portal,.pp-auth-page) [class~="text-red-800"],
+:is(.pp-portal,.pp-auth-page) [class~="text-rose-600"]{color:#f1aaa9}
+
+:is(.pp-portal,.pp-auth-page) [class~="text-amber-400"],
+:is(.pp-portal,.pp-auth-page) [class~="text-amber-500"],
+:is(.pp-portal,.pp-auth-page) [class~="text-amber-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-amber-700"],
+:is(.pp-portal,.pp-auth-page) [class~="text-amber-800"],
+:is(.pp-portal,.pp-auth-page) [class~="text-amber-900"],
+:is(.pp-portal,.pp-auth-page) [class~="text-orange-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-orange-700"],
+:is(.pp-portal,.pp-auth-page) [class~="text-orange-800"],
+:is(.pp-portal,.pp-auth-page) [class~="text-yellow-700"]{color:#e1b99e}
+
+:is(.pp-portal,.pp-auth-page) [class~="text-emerald-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-emerald-700"],
+:is(.pp-portal,.pp-auth-page) [class~="text-emerald-800"],
+:is(.pp-portal,.pp-auth-page) [class~="text-emerald-900"],
+:is(.pp-portal,.pp-auth-page) [class~="text-teal-500"],
+:is(.pp-portal,.pp-auth-page) [class~="text-teal-600"],
+:is(.pp-portal,.pp-auth-page) [class~="text-teal-700"]{color:#add3ba}
+
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-100"],
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-200"],
+:is(.pp-portal,.pp-auth-page) [class~="text-gray-300"]{color:#a79e9b}
+
+/* Interaction overrides after base utilities, preserve contrast in all states. */
+.pp-portal button:not(:disabled):hover,.pp-auth-page button:not(:disabled):hover{filter:brightness(1.07)}
+.pp-portal [class~="bg-gray-900"],.pp-auth-page [class~="bg-gray-900"]{background-color:#59443d}
+.pp-portal [class~="bg-gray-900"][class~="hover:bg-gray-800"]:hover,.pp-auth-page [class~="bg-gray-900"][class~="hover:bg-gray-800"]:hover{background-color:#71564d}
+.pp-portal [class~="text-gray-300"][class~="cursor-not-allowed"]{color:#867c78}
+.pp-portal .pp-qr-paper{background:#fff!important}
+.pp-portal .pp-sidebar a[class~="bg-white/10"]{background:#352a29}
+.pp-portal [class~="bg-gray-50"] input,.pp-portal [class~="bg-white"] input,.pp-auth-page input{caret-color:#d6ae98}
+.pp-portal input[type=checkbox],.pp-portal input[type=radio],.pp-auth-page input[type=checkbox]{accent-color:#a98371}
+@media(prefers-reduced-motion:reduce){.pp-portal *, .pp-auth-page *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Responsive booking wizard: content-sized cards and balanced desktop columns. */
+.pp-book-wizard{width:100%;max-width:1440px;margin-inline:auto;container-type:inline-size}
+.pp-book-shell{min-width:0}
+.pp-book-step{min-width:0;min-height:220px}
+.pp-book-package-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:14px;align-items:stretch}
+.pp-book-package{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.pp-book-package>div{width:100%}
+.pp-book-package-img{display:block;width:100%;height:clamp(128px,18cqw,175px);object-fit:contain;object-position:center;background:#171416}
+.pp-book-schedule-grid,.pp-book-summary-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.pp-book-time-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:8px}
+.pp-book-addons{min-width:0}
+.pp-book-nav{box-shadow:0 -6px 12px #0001}
+@container (min-width:700px){.pp-book-schedule-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pp-book-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pp-book-addons{padding-left:18px;border-left:1px solid var(--pp-brand-border)}}
+@container (min-width:1050px){.pp-book-package-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (max-width:420px){.pp-book-step{min-height:0}.pp-book-nav{gap:8px}.pp-book-nav button{padding-inline:12px;min-width:0}.pp-book-package-img{height:155px}}
+
+/* Staff dashboard: small QR app-bar shortcut; camera opens in a dedicated dialog. */
+.pp-staff-qr-trigger{width:38px;height:38px;flex:0 0 38px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--pp-brand-border);border-radius:10px;background:var(--pp-brand-surface);color:var(--pp-brand-accent);cursor:pointer;transition:background .2s,border-color .2s}
+.pp-staff-qr-trigger:hover{background:#352a29;border-color:#8c6b59}
+.pp-staff-qr-dialog{position:fixed;inset:0;margin:auto;width:min(640px,calc(100% - 28px));max-width:calc(100% - 28px);max-height:calc(100dvh - 28px);overflow:auto;padding:20px;border:1px solid var(--pp-brand-border);border-radius:18px;background:var(--pp-brand-canvas);color:var(--pp-brand-text);box-shadow:0 18px 65px #0008;color-scheme:dark}
+.pp-staff-qr-dialog::backdrop{background:#070708b8;backdrop-filter:blur(3px)}
+.pp-staff-qr-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px}
+.pp-staff-qr-dialog .animate-fade-in{margin-bottom:0}
+@media(max-width:480px){.pp-staff-qr-dialog{padding:14px}.pp-staff-qr-trigger{width:36px;height:36px;flex-basis:36px}}
+
+/* Consolidated V5 package pagination */
+.pp-package-pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0;flex-wrap:wrap;font-size:13px;color:#d6ae98}.pp-package-pagination button{border:1px solid #67524a;border-radius:10px;padding:9px 13px;background:#352a29;color:#f2eeeb;font-size:12px}.pp-package-pagination button:disabled{opacity:.4;cursor:not-allowed}
+
+.pp-portal .pp-sidebar{flex-shrink:0;height:100dvh;max-height:100dvh}.pp-portal .pp-sidebar nav{min-height:0;overscroll-behavior:contain}.pp-book-package-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pp-book-package[aria-pressed="true"]{border-color:#d6ae98!important;box-shadow:0 0 0 1px #d6ae98}.pp-book-package-img{height:clamp(145px,20vw,230px)}@media(max-width:520px){.pp-book-package-grid{grid-template-columns:1fr}}
+
+/* V6 final polish: one role label, no repeated identity in portal chrome. */
+.pp-role-indicator { display:inline-flex; align-items:center; padding:.35rem .7rem; border:1px solid #604b44; background:#352a29; color:#d6ae98; border-radius:.5rem; font-size:.75rem; font-weight:600; }
+
+/* Compact top-bar photo + role in one settings shortcut. */
+.pp-role-indicator.pp-account-badge { gap:.5rem; padding:.2rem .65rem .2rem .25rem; text-decoration:none; white-space:nowrap; }
+.pp-account-badge:hover { background:#49372e; }
+.pp-account-badge:focus-visible { outline:2px solid #d6ae98; outline-offset:2px; }
+.pp-account-avatar { width:32px; height:32px; flex:0 0 32px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:#49372e; border:1px solid #70584d; color:#d6ae98; }
+.pp-account-avatar img { display:block; width:100%; height:100%; object-fit:cover; }
+.pp-account-avatar svg { width:19px; height:19px; }
+
+/* Small portrait in existing authorized operational lists. */
+.pp-person-avatar{display:inline-grid;place-items:center;flex-shrink:0;border-radius:50%;overflow:hidden;background:#49372e;color:#d6ae98;border:1px solid #70584d;vertical-align:middle;font-weight:600;font-size:12px}.pp-person-avatar img{width:100%;height:100%;object-fit:cover;display:block}.pp-person-avatar>span{display:grid;place-items:center;width:100%;height:100%}.pp-person-avatar svg{width:60%;height:60%}
+
+/* Shared feedback presentation for Admin, Staff and Client. */
+.pp-portal .pp-feedback-card{background:var(--pp-brand-surface);border:1px solid var(--pp-brand-border);border-radius:16px;color:var(--pp-brand-text);box-shadow:0 4px 14px #0002;overflow-wrap:anywhere}
+.pp-portal .pp-feedback-meta{color:var(--pp-brand-muted)}
+.pp-portal .pp-feedback-stars{color:var(--pp-brand-accent);letter-spacing:.02em}
+.pp-portal .pp-feedback-unrated{color:#726361}
+.pp-portal .pp-feedback-rating{background:#191719;color:var(--pp-brand-muted)}
+.pp-portal .pp-feedback-reply{background:#2d2522;border:1px solid #59443d;color:var(--pp-brand-text)}
+.pp-portal .pp-feedback-reply .font-semibold{color:var(--pp-brand-accent)}
+.pp-feedback-studio-icon{display:grid;place-items:center;width:32px;height:32px;flex-shrink:0;border-radius:50%;background:#59443d;color:var(--pp-brand-accent)}
+.pp-feedback-studio-icon svg{width:17px;height:17px}
+
+/* V6 interior motion: no artificial delay, no full-page remount or transform
+   on containers holding fixed-position dialogs. Homepage timing unchanged. */
+@keyframes pp-interior-fade {
+  from { opacity: .30; }
+  to { opacity: 1; }
+}
+@keyframes pp-auth-content-fade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* Portal route entrance is handled by useContentFade. Avoid double entrance. */
+.pp-portal .portal-canvas > .animate-fade-in { animation: none; }
+.pp-portal .animate-fade-in { animation-name: pp-interior-fade; }
+.pp-portal .pp-content-enter,
+.pp-portal .fixed.inset-0,
+.pp-portal.fixed.inset-0,
+.pp-portal dialog[open] { animation: pp-interior-fade 350ms ease-out; }
+.pp-portal dialog[open]::backdrop { animation: pp-interior-fade 250ms ease-out; }
+.pp-auth-page .auth-photo-panel { animation: pp-interior-fade 550ms ease-out; }
+.pp-auth-page .auth-form-panel > div { animation: pp-auth-content-fade 500ms cubic-bezier(.22,.65,.3,1); }
+/* Light press feedback without intercepting click, submit or navigation. */
+.pp-portal button, .pp-portal a[href],
+.pp-auth-page button, .pp-auth-page a[href] {
+  transition: opacity 180ms ease, background-color 200ms ease,
+    border-color 200ms ease, color 200ms ease, box-shadow 200ms ease,
+    transform 180ms ease;
+}
+.pp-auth-page .auth-form-panel input {
+  transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+.pp-portal .pp-feedback-reply { animation: pp-interior-fade 350ms ease-out; }
+
+.pp-portal button:not(:disabled):active,
+.pp-portal a[href]:active,
+.pp-auth-page button:not(:disabled):active,
+.pp-auth-page a[href]:active { opacity: .72; }
+@media (prefers-reduced-motion: reduce) {
+  .pp-portal .pp-content-enter,
+  .pp-portal .fixed.inset-0,
+  .pp-portal.fixed.inset-0,
+  .pp-portal dialog[open],
+  .pp-portal dialog[open]::backdrop,
+  .pp-auth-page .auth-photo-panel,
+  .pp-auth-page .auth-form-panel > div { animation: none !important; }
+}

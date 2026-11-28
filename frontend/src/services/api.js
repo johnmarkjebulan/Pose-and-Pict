@@ -47,17 +47,21 @@ function toObject(value, fallback = {}) {
 }
 
 function normalizePackage(pkg) {
-  return pkg ? { ...pkg, price: toNumber(pkg.price), services: toArray(pkg.services) } : pkg;
+  return pkg ? { ...pkg, price: toNumber(pkg.price), services: toArray(pkg.services).filter(s => !/\b(?:digital|soft|raw|edited)\s+(?:photo\s+)?(?:copies|copy|photos|files)\b|\bflash\s*drive\b/i.test(String(s))) } : pkg;
 }
 
 function normalizeAddon(addon) {
   return addon ? { ...addon, price: toNumber(addon.price) } : addon;
 }
 
+function withTimestamps(row) {
+  return row ? {...row, created_at: row.created_at ?? row.createdAt, updated_at: row.updated_at ?? row.updatedAt} : row;
+}
+
 function normalizeAppointment(appt) {
   if (!appt) return appt;
   return {
-    ...appt,
+    ...withTimestamps(appt),
     total_price: toNumber(appt.total_price),
     down_payment: toNumber(appt.down_payment),
     amount_paid: toNumber(appt.amount_paid),
@@ -68,7 +72,7 @@ function normalizeAppointment(appt) {
 }
 
 function normalizePayment(payment) {
-  return payment ? { ...payment, amount: toNumber(payment.amount), appointment: normalizeAppointment(payment.appointment) } : payment;
+  return payment ? { ...withTimestamps(payment), amount: toNumber(payment.amount), appointment: normalizeAppointment(payment.appointment) } : payment;
 }
 
 function normalizeSettings(settings) {
@@ -127,6 +131,11 @@ export const authApi = {
   login: (email, password) => req('POST', '/auth/login', { email, password }),
   me: () => req('GET', '/auth/me'),
   updateProfile: (data) => req('PATCH', '/auth/profile', data),
+  getProfilePicture: () => req('GET', '/auth/profile-picture'),
+  viewProfilePicture: (id) => req('GET', `/auth/profile-picture/view/${encodeURIComponent(id)}`),
+  viewFeedbackReplyPicture: (id) => req('GET', `/auth/profile-picture/feedback-reply/${encodeURIComponent(id)}`),
+  uploadProfilePicture: (file) => { const body = new FormData(); body.append('picture', file); return req('POST', '/auth/profile-picture', body); },
+  removeProfilePicture: () => req('DELETE', '/auth/profile-picture'),
   changePassword: (currentPassword, newPassword) => req('PATCH', '/auth/password', { currentPassword, newPassword }),
 };
 
@@ -159,20 +168,17 @@ export const appointmentsApi = {
   find: (id) => req('GET', `/appointments/${id}`).then((r) => normalizeAppointment(r.appointment)),
   findByTracking: (tn) => req('GET', `/appointments/tracking/${encodeURIComponent(tn)}`).then((r) => normalizeAppointment(r.appointment)),
   scan: (payload) => req('POST', '/appointments/scan', payload).then((r) => ({ appointment: normalizeAppointment(r.appointment), method: r.method })),
+  checkIn: (id, method = "manual") => req("POST", `/appointments/${encodeURIComponent(id)}/check-in`, { method }).then(r => normalizeAppointment(r.appointment)),
   startSession: (id, method = 'qr') => req('POST', `/appointments/${encodeURIComponent(id)}/session/start`, { method }).then((r) => normalizeAppointment(r.appointment)),
   completeSession: (id, method = 'qr') => req('POST', `/appointments/${encodeURIComponent(id)}/session/complete`, { method }).then((r) => normalizeAppointment(r.appointment)),
   scanHistory: (id) => req('GET', `/appointments/${encodeURIComponent(id)}/scan-history`).then((r) => r.scans || []),
   create: (data) => req('POST', '/appointments', data).then((r) => normalizeAppointment(r.appointment)),
   update: (id, data) => req('PATCH', `/appointments/${id}`, data).then((r) => normalizeAppointment(r.appointment)),
+  staffAvailability: id => req('GET', `/appointments/${encodeURIComponent(id)}/staff-availability`).then(r=>r.staff),
+  assignStaff: (id, staffId) => req('PATCH', `/appointments/${encodeURIComponent(id)}/assigned-staff`, { staff_id: staffId }).then(r => normalizeAppointment(r.appointment)),
   getTodayQueue: () => req('GET', '/appointments/queue/today').then((r) => r.queue.map(normalizeAppointment)),
 };
 
-export const photoWorkflowApi = {
-  get: (id) => req('GET', `/photo-workflows/${encodeURIComponent(id)}`).then((r) => r.workflow),
-  assign: (id, staff_id) => req('PATCH', `/photo-workflows/${encodeURIComponent(id)}/assign`, { staff_id }).then((r) => r.workflow),
-  stage: (id, stage, extra = {}) => req('PATCH', `/photo-workflows/${encodeURIComponent(id)}/stage`, { stage, ...extra }).then((r) => r.workflow),
-  details: (id, data) => req('PATCH', `/photo-workflows/${encodeURIComponent(id)}/details`, data).then((r) => r.workflow),
-};
 
 export const paymentsApi = {
   getAll: (params = {}) => {
@@ -202,7 +208,7 @@ export const paymentsApi = {
 };
 
 export const notificationsApi = {
-  getAll: (limit) => req('GET', `/notifications${limit ? `?limit=${limit}` : ''}`).then((r) => r.notifications),
+  getAll: (limit) => req('GET', `/notifications${limit ? `?limit=${limit}` : ''}`).then((r) => (r.notifications || []).map(withTimestamps)),
   getUnreadCount: () => req('GET', '/notifications/unread-count').then((r) => r.count),
   markRead: (id) => req('PATCH', `/notifications/${id}/read`),
   markAllRead: () => req('POST', '/notifications/mark-all-read'),
@@ -239,6 +245,7 @@ export const settingsApi = {
 };
 
 export const schedulesApi = {
+  setWholeDay: (date, blocked) => req('PUT','/schedules/whole-day',{date,blocked}),
   getAll: (date) => req('GET', `/schedules${date ? `?date=${encodeURIComponent(date)}` : ''}`).then((r) => r.schedules),
   create: (data) => req('POST', '/schedules', data).then((r) => r.schedule),
   update: (id, data) => req('PATCH', `/schedules/${id}`, data).then((r) => r.schedule),
@@ -250,5 +257,5 @@ export const publicStatsApi = {
   get: () => req('GET', '/public-stats'),
 };
 
-export const analyticsApi = { get: (range = 'month') => req('GET', `/analytics?range=${encodeURIComponent(range)}`) };
-export const activityLogsApi = { getAll: () => req('GET', '/activity-logs').then((r) => r.logs || []) };
+export const analyticsApi = { get: ({ from, to }) => req('GET', `/analytics?${new URLSearchParams({ from, to })}`) };
+export const activityLogsApi = { getAll: () => req('GET', '/activity-logs').then((r) => (r.logs || []).map(withTimestamps)) };

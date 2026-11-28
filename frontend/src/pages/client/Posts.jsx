@@ -1,3 +1,4 @@
+import { isLegacyFlyer } from "../../utils/catalogMedia";
 import { useEffect, useState } from "react";
 import { postsApi } from "../../services/api";
 import { useToast } from "../../contexts/ToastContext";
@@ -14,7 +15,7 @@ export default function ClientPosts() {
   const [liking, setLiking] = useState(null);
 
   useEffect(() => {
-    postsApi.getAll().then(setPosts).catch((e)=>toast(e.message || "Could not load posts.", "error")).finally(() => setLoading(false));
+    postsApi.getAll().then(rows => setPosts(rows.filter(post => post.image_data || !isLegacyFlyer(post.image_url)))).catch((e)=>toast(e.message || "Could not load posts.", "error")).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {

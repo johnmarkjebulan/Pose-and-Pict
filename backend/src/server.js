@@ -6,7 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { createRequestLimiters } = require('./utils/requestLimits');
 const { sequelize } = require('./models');
 const routes = require('./routes');
-const { autoCompleteDueSessions } = require('./services/appointmentLifecycle');
+const { checkTimedNotifications } = require('./services/timedNotifications');
 const { isTrustedDevelopmentLanOrigin } = require('./utils/lanOrigin');
 
 const app = express();
@@ -63,9 +63,9 @@ sequelize.authenticate()
       await sequelize.sync();
       console.log('Database schema sync complete.');
     }
-    await autoCompleteDueSessions().catch((err) => console.error('Initial session lifecycle check failed (run npm run db:init if just upgraded):', err.message));
+    await checkTimedNotifications().catch((err) => console.error('Initial timed notification check failed (run npm run db:init if just upgraded):', err.message));
     setInterval(() => {
-      autoCompleteDueSessions().catch((err) => console.error('Session lifecycle check failed:', err.message));
+      checkTimedNotifications().catch((err) => console.error('Timed notification check failed:', err.message));
     }, 30 * 1000).unref();
     // Local-only backend: phones access /api through the Wi-Fi-bound Vite proxy.
     const httpServer = app.listen(PORT, '127.0.0.1', () => console.log(`Pose and Pics Photography Studio API → http://127.0.0.1:${PORT}`));

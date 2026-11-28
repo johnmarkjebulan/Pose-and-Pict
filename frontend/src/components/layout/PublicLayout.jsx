@@ -1,148 +1,49 @@
-import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "../../contexts/AuthContext";
-import { useState, useEffect } from "react";
+import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { settingsApi } from '../../services/api';
+import '../../pages/public/cinematic.css';
 
-export default function PublicLayout() {
-  const { user, logout, dashboardPath } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > 20);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  useEffect(() => {
-    if (!location.hash) return;
-    const sectionId = location.hash.slice(1);
-    const timer = window.setTimeout(() => {
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [location.pathname, location.hash]);
-
-  const handleLogout = () => { logout(); navigate("/"); };
-
-  return (
-    <div className="min-h-screen bg-white">
-      {/* Navbar */}
-      <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${scrolled ? "bg-white shadow-sm border-b border-gray-100" : "bg-white/95 backdrop-blur-sm"}`}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-gray-900 flex items-center justify-center">
-              <span className="text-white font-bold text-xs">SP</span>
-            </div>
-            <span className="font-semibold text-gray-900 text-sm tracking-tight">Pose and Pics Photography Studio</span>
-          </Link>
-
-          <div className="hidden md:flex items-center gap-8">
-            <Link to="/" className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">Home</Link>
-            <Link to="/#packages" className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">Packages</Link>
-            <Link to="/#gallery" className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">Gallery</Link>
-            <Link to="/#how-it-works" className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">How It Works</Link>
-            <Link to="/#about" className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">About</Link>
-            <Link to="/#contact" className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">Contact</Link>
-            {user ? (
-              <div className="flex items-center gap-4">
-                <Link to={dashboardPath} className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">Dashboard</Link>
-                <button onClick={handleLogout} className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">Logout</button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3">
-                <Link to="/login" className="text-gray-600 hover:text-gray-900 text-sm font-medium transition-colors">Login</Link>
-                <Link to="/register" className="bg-gray-900 hover:bg-gray-800 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition-colors">Book Now</Link>
-              </div>
-            )}
-          </div>
-
-          <button className="md:hidden text-gray-600 hover:text-gray-900 p-1" onClick={() => setMenuOpen(!menuOpen)}>
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              {menuOpen ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /> : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />}
-            </svg>
-          </button>
-        </div>
-
-        {menuOpen && (
-          <div className="md:hidden bg-white border-t border-gray-100 px-4 sm:px-6 py-4 flex flex-col gap-4 shadow-lg">
-            <Link to="/" className="text-gray-700 text-sm font-medium" onClick={() => setMenuOpen(false)}>Home</Link>
-            <Link to="/#packages" className="text-gray-700 text-sm font-medium" onClick={() => setMenuOpen(false)}>Packages</Link>
-            <Link to="/#gallery" className="text-gray-700 text-sm font-medium" onClick={() => setMenuOpen(false)}>Gallery</Link>
-            <Link to="/#how-it-works" className="text-gray-700 text-sm font-medium" onClick={() => setMenuOpen(false)}>How It Works</Link>
-            <Link to="/#about" className="text-gray-700 text-sm font-medium" onClick={() => setMenuOpen(false)}>About</Link>
-            <Link to="/#contact" className="text-gray-700 text-sm font-medium" onClick={() => setMenuOpen(false)}>Contact</Link>
-            {user ? (
-              <>
-                <Link to={dashboardPath} className="text-gray-700 text-sm font-medium" onClick={() => setMenuOpen(false)}>Dashboard</Link>
-                <button onClick={() => { handleLogout(); setMenuOpen(false); }} className="text-left text-gray-700 text-sm font-medium">Logout</button>
-              </>
-            ) : (
-              <>
-                <Link to="/login" className="text-gray-700 text-sm font-medium" onClick={() => setMenuOpen(false)}>Login</Link>
-                <Link to="/register" className="bg-gray-900 text-white text-sm font-medium px-5 py-2.5 rounded-xl text-center" onClick={() => setMenuOpen(false)}>Book Now</Link>
-              </>
-            )}
-          </div>
-        )}
-      </nav>
-
-      <div className="pt-16">
-        <Outlet />
-      </div>
-
-      {/* Footer */}
-      <footer className="bg-gray-900 text-gray-300 mt-24">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 md:grid-cols-4 gap-10">
-          <div className="md:col-span-2">
-            <div className="flex items-center gap-2.5 mb-4">
-              <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
-                <span className="text-white font-bold text-xs">SP</span>
-              </div>
-              <span className="font-semibold text-white text-sm">Pose and Pics Photography Studio</span>
-            </div>
-            <p className="text-gray-400 text-sm leading-relaxed max-w-xs">
-              Professional photography studio for portraits, milestones, celebrations, and memorable sessions. Book your appointment online with ease.
-            </p>
-            <div className="flex gap-4 mt-5">
-              {["f", "ig", "tt", "yt"].map(s => (
-                <button key={s} className="w-8 h-8 bg-white/10 hover:bg-white/20 rounded-lg text-gray-400 hover:text-white text-xs font-semibold transition-colors">
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <h4 className="text-white font-semibold text-sm mb-4">Quick Links</h4>
-            <div className="flex flex-col gap-2.5">
-              <Link to="/#packages" className="text-gray-400 hover:text-white text-sm transition-colors">Packages</Link>
-              <Link to="/#gallery" className="text-gray-400 hover:text-white text-sm transition-colors">Gallery & Promos</Link>
-              <Link to="/register" className="text-gray-400 hover:text-white text-sm transition-colors">Book Appointment</Link>
-              <Link to="/login" className="text-gray-400 hover:text-white text-sm transition-colors">Client Login</Link>
-              <Link to="/#how-it-works" className="text-gray-400 hover:text-white text-sm transition-colors">How It Works</Link>
-            </div>
-          </div>
-          <div>
-            <h4 className="text-white font-semibold text-sm mb-4">Contact Us</h4>
-            <div className="flex flex-col gap-2.5 text-gray-400 text-sm">
-              <a
-                href="https://www.google.com/maps/search/?api=1&query=Poblacion%204%2C%20Calaca%2C%20Batangas%2C%20Philippines%204212"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-white transition-colors"
-              >
-                📍 San Agustin St, Poblacion 4, Calaca, 4212 Batangas
-              </a>
-              <a href="tel:09108313847" className="hover:text-white transition-colors">📞 0910 831 3847</a>
-              <a href="mailto:poseandpics@gmail.com" className="hover:text-white transition-colors">✉️ poseandpics@gmail.com</a>
-            </div>
-          </div>
-        </div>
-        <div className="border-t border-white/10 py-5 px-4 sm:px-6">
-          <p className="text-center text-gray-600 text-xs">© 2026 Pose and Pics Photography Studio. All rights reserved.</p>
-        </div>
-      </footer>
-    </div>
-  );
+const sections=[['home','Home'],['how-it-works','How It Works'],['packages','Packages'],['about','About']];
+const SLIDE_MS=7000, INTRO_MS=4000;
+// Every fresh homepage mount (including browser refresh) gets the full intro.
+function shouldOpen(){return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;}
+const defaults={studio_address:'San Agustin St, Poblacion 4, Calaca, 4212 Batangas',studio_phone:'0910 831 3847',studio_email:'poseandpics@gmail.com'};
+function fromLocation(location){const hash=location.hash.slice(1);return sections.some(([id])=>id===hash)?hash:hash==='gallery'?'packages':location.pathname==='/packages'?'packages':'home';}
+export default function PublicLayout(){
+  const {user,logout,dashboardPath}=useAuth();const navigate=useNavigate(), location=useLocation();
+  const [active,setActive]=useState(()=>fromLocation(location));
+  const [opening,setOpening]=useState(()=>fromLocation(location)==='home'&&shouldOpen());
+  // Retain intro animation styles until leaving the first Home slide, so the
+  // hero zoom and typography do not restart when the four-second overlay ends.
+  const [introSequence,setIntroSequence]=useState(opening);
+  const [menu,setMenu]=useState(false),[interactions,setInteractions]=useState({}),[settings,setSettings]=useState(defaults);
+  const [hidden,setHidden]=useState(document.hidden),[reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [footerVisible,setFooterVisible]=useState(false);const footer=useRef(null);
+  const setInteracting=useCallback((key,value)=>setInteractions(prev=>prev[key]===value?prev:{...prev,[key]:value}),[]);
+  const go=useCallback(id=>{setActive(id);setMenu(false);setInteractions(prev=>({...prev,catalog:false,reading:false,stageFocus:false}));window.scrollTo({top:0,behavior:'instant'});},[]);
+  const advance=useCallback(delta=>{setActive(prev=>sections[(sections.findIndex(([id])=>id===prev)+delta+sections.length)%sections.length][0]);setInteractions(prev=>({...prev,reading:false,catalog:false,stageFocus:false}));},[]);
+  const paused=opening||menu||hidden||reduced||footerVisible||Object.values(interactions).some(Boolean);
+  useEffect(()=>{if(!opening)return;const timer=setTimeout(()=>setOpening(false),INTRO_MS);return()=>clearTimeout(timer);},[opening]);
+  useEffect(()=>{if(active!=='home'||reduced){setOpening(false);setIntroSequence(false);}},[active,reduced]);
+  useEffect(()=>{if(paused)return;const timer=setTimeout(()=>advance(1),SLIDE_MS);return()=>clearTimeout(timer);},[active,paused,advance]);
+  useEffect(()=>{const handle=()=>setHidden(document.hidden);document.addEventListener('visibilitychange',handle);const mq=window.matchMedia('(prefers-reduced-motion: reduce)'),motion=e=>setReduced(e.matches);mq.addEventListener('change',motion);return()=>{document.removeEventListener('visibilitychange',handle);mq.removeEventListener('change',motion);};},[]);
+  useEffect(()=>{if(location.hash==='#contact'){setTimeout(()=>footer.current?.scrollIntoView(),0);return;}go(fromLocation(location));},[location.pathname,location.hash,go]);
+  useEffect(()=>{if(!footer.current)return;const observer=new IntersectionObserver(([entry])=>setFooterVisible(entry.intersectionRatio>0.2),{threshold:[0,0.2,0.5]});observer.observe(footer.current);return()=>observer.disconnect();},[]);
+  useEffect(()=>{let live=true;settingsApi.get().then(s=>{if(live&&s)setSettings({...defaults,...s});}).catch(()=>{});return()=>{live=false;};},[]);
+  const bookPath=user?.role==='client'?'/client/book':user?dashboardPath:'/register';
+  function signOut(){logout();setMenu(false);navigate('/');go('home');}
+  const nav=<>{sections.map(([id,label])=><button key={id} type="button" className={active===id?'pp-active':''} aria-current={active===id?'page':undefined} onClick={()=>go(id)}>{label}</button>)}</>;
+  const address=settings.studio_address||defaults.studio_address,phone=settings.studio_phone||defaults.studio_phone,email=settings.studio_email||defaults.studio_email;
+  const hours=Object.entries(settings.business_hours||{}).filter(([,h])=>h&&!h.closed&&h.open&&h.close).map(([day,h])=>`${day} ${h.open}–${h.close}`);
+  return <div className={'pp-site'+(opening?' pp-opening':'')+(introSequence&&active==='home'?' pp-intro-sequence':'')}>
+    <header className="pp-header" inert={opening}><button className="pp-brand" type="button" onClick={()=>go('home')}>POSE &amp; PICS.<small>PHOTOGRAPHY STUDIO</small></button>
+      <nav className={'pp-nav'+(menu?' pp-menu-open':'')} aria-label="Homepage navigation">{nav}</nav>
+      <div className="pp-auth">{user?<><Link className="pp-login" to={dashboardPath}>Dashboard ↗</Link><button type="button" className="pp-logout" onClick={signOut}>Logout</button></>:<Link className="pp-login" to="/login">Login ↗</Link>}<button type="button" className="pp-mobile-menu" aria-label="Toggle navigation" aria-expanded={menu} onClick={()=>setMenu(v=>!v)}>{menu?'✕':'☰'}</button></div>
+    </header>
+    <Outlet context={{active,go,advance,bookPath,setInteracting,opening}}/>
+    {opening&&<div className="pp-intro" aria-hidden="true"><div className="pp-intro-brand">POSE &amp; PICS.<small>PHOTOGRAPHY STUDIO</small></div></div>}
+    {opening&&<div className="pp-intro-flash" aria-hidden="true"/>}
+    <footer className="pp-footer" id="contact" ref={footer} inert={opening}><div><div className="pp-brand">POSE &amp; PICS.<small>PHOTOGRAPHY STUDIO</small></div><p>Your moments, beautifully captured.</p></div><div><h3>Contact us</h3><a href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address)} target="_blank" rel="noopener noreferrer">{address}</a><a href={'tel:'+phone.replace(/[^\d+]/g,'')}>{phone}</a><a href={'mailto:'+email}>{email}</a>{hours.length>0&&<p className="pp-hours">{hours.join(' · ')}</p>}</div><p className="pp-copyright">© 2026 Pose &amp; Pics Photography Studio. All rights reserved.</p></footer>
+  </div>;
 }

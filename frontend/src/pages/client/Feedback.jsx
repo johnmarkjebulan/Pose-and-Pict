@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { appointmentsApi, feedbackApi } from "../../services/api";
 import { useToast } from "../../contexts/ToastContext";
+import { useAuth } from "../../contexts/AuthContext";
+import FeedbackCard from "../../components/common/FeedbackCard";
 import { FEEDBACK_CATEGORIES as categories, RATING_LABELS as ratingLabels, missingFeedbackRatings } from "../../utils/feedbackRatings";
 
 const emptyForm = () => ({
@@ -29,6 +31,7 @@ function RatingStars({ title, value, onChange }) {
 
 export default function ClientFeedback() {
   const { toast } = useToast();
+  const { user } = useAuth();
   const [appointments, setAppointments] = useState([]);
   const [feedback, setFeedback] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -140,21 +143,11 @@ export default function ClientFeedback() {
       </form>
       <h2 className="font-semibold text-gray-900 mb-4">My Feedback</h2>
       {loading ? <p className="text-sm text-gray-500">Loading feedback…</p> : feedback.length === 0 ? (
-        <div className="bg-white border rounded-2xl p-8 text-center text-gray-500">You have not sent feedback yet.</div>
+        <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-gray-500">You have not sent feedback yet.</div>
       ) : (
         <div className="space-y-4">
           {feedback.map((item) => (
-            <div key={item.id} className="bg-white border rounded-2xl p-5 card-shadow pose-feedback-panel">
-              <div className="flex justify-between gap-3">
-                <div>
-                  <p className="font-medium text-gray-900">{item.appointment?.tracking_number || "General Studio Feedback"}</p>
-                  <p className="text-xs text-gray-400 mt-1">{item.created_at ? new Date(item.created_at).toLocaleDateString("en-PH", { month: "long", day: "numeric", year: "numeric" }) : ""}</p>
-                </div>
-                <span className="text-amber-400" aria-label={`${item.rating} out of 5 stars`}>{"★".repeat(Math.max(0, Math.min(5, Number(item.rating) || 0)))}<span className="text-gray-200">{"★".repeat(Math.max(0, 5 - (Number(item.rating) || 0)))}</span></span>
-              </div>
-              {item.comment && <p className="text-sm text-gray-600 mt-3 whitespace-pre-line">{item.comment}</p>}
-              {item.staff_reply && <div className="mt-4 bg-emerald-50 border border-emerald-100 rounded-xl p-4"><p className="text-xs font-semibold text-emerald-800 uppercase tracking-wider">Studio Reply</p><p className="text-sm text-emerald-900 mt-1 whitespace-pre-line">{item.staff_reply}</p></div>}
-            </div>
+            <FeedbackCard key={item.id} feedback={item} currentUser={user} />
           ))}
         </div>
       )}

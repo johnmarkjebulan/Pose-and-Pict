@@ -1,9 +1,29 @@
 const router = require('express').Router();
-const { Schedule, Appointment } = require('../../models');
+const { sequelize, Schedule, Appointment, StudioSettings } = require('../../models');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { Op } = require('sequelize');
 const { isValidDateKey, isValidTime } = require('../../utils/dateTime');
 const { logActivity } = require('../../utils/activityLog');
+const { WHOLE_DAY, OCCUPYING_STATUSES } = require('../../utils/availabilityCore');
+
+// Same singleton lock as booking creation and rescheduling. Preserve slot overrides.
+router.put('/whole-day', authenticate, requireAdmin, async (req,res,next) => {
+  try {
+    const { date, blocked } = req.body;
+    if (!isValidDateKey(date) || typeof blocked !== 'boolean') return res.status(400).json({error:'Valid date and blocked flag required.'});
+    await sequelize.transaction(async transaction => {
+      const settings = await StudioSettings.findByPk(1,{transaction,lock:transaction.LOCK.UPDATE});
+      if (!settings) {const e=new Error('Initialize studio settings first.');e.status=503;throw e;}
+      if (blocked) {
+        const count = await Appointment.count({where:{date,status:{[Op.in]:OCCUPYING_STATUSES}},transaction});
+        if(count){const e=new Error(`Cannot block this date: ${count} existing booking(s). Resolve them first.`);e.status=409;throw e;}
+        await Schedule.findOrCreate({where:{date,time:WHOLE_DAY},defaults:{blocked:true,max_capacity:1},transaction});
+      } else await Schedule.destroy({where:{date,time:WHOLE_DAY},transaction});
+    });
+    await logActivity(req, blocked?'DAY_BLOCK':'DAY_UNBLOCK', `${date} ${blocked?'blocked':'reopened'}`, 'schedule', null);
+    res.json({success:true});
+  } catch(err){next(err);}
+});
 
 const ACTIVE_BOOKING_STATUSES = { [Op.notIn]: ['cancelled', 'rejected', 'no_show'] };
 
@@ -42,6 +62,7 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
   try {
     const schedule = await Schedule.findByPk(req.params.id);
     if (!schedule) return res.status(404).json({ error: 'Schedule override not found' });
+    if (schedule.time === WHOLE_DAY) return res.status(400).json({error:'Use the whole-day control.'});
     const updates = {};
     if (req.body.max_capacity !== undefined) {
       const value = Number(req.body.max_capacity);
@@ -62,6 +83,7 @@ router.delete('/:id', authenticate, requireAdmin, async (req, res, next) => {
   try {
     const schedule = await Schedule.findByPk(req.params.id);
     if (!schedule) return res.status(404).json({ error: 'Schedule override not found' });
+    if (schedule.time === WHOLE_DAY) return res.status(400).json({error:'Use the whole-day control.'});
     const description = `${schedule.date} ${schedule.time} override removed`;
     await schedule.destroy();
     await logActivity(req, 'SCHEDULE_OVERRIDE_DELETE', description, 'schedule', req.params.id);

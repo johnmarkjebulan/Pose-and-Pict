@@ -4,6 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const multer = require('multer');
 const { Op } = require('sequelize');
+const { isFullSettlement } = require('../../utils/fullPayment');
 const { Payment, Appointment, Package, User, Notification } = require('../../models');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
@@ -96,15 +97,15 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
     const appt = await Appointment.findByPk(appointment_id);
     if (!appt) return res.status(404).json({ error: 'Appointment not found' });
     if (appt.client_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
-    if (['cancelled', 'rejected', 'no_show'].includes(appt.status)) return res.status(409).json({ error: 'Payments are disabled for this appointment' });
+    if (['cancelled', 'rejected', 'no_show', 'completed', 'now_serving', 'waiting', 'checked_in'].includes(appt.status)) return res.status(409).json({ error: 'Payments are disabled for this appointment' });
 
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) return res.status(400).json({ error: 'Payment amount must be greater than zero' });
-    if (numericAmount > Number(appt.remaining_balance) + 0.001) return res.status(400).json({ error: 'Payment amount exceeds the remaining balance' });
+    if (!isFullSettlement(numericAmount, appt.remaining_balance)) return res.status(400).json({ error: 'Pay the full outstanding amount in one transaction.' });
 
     const cleanReference = String(reference_number || '').trim().slice(0, 100);
     if (!cleanReference) return res.status(400).json({ error: 'Reference number is required' });
-    const duplicateReference = await Payment.findOne({ where: { reference_number: cleanReference } });
+    const duplicateReference = await Payment.findOne({ where: { reference_number: cleanReference, [Op.or]: [{ appointment_id: { [Op.ne]: appt.id } }, { status: { [Op.ne]: 'rejected' } }] } });
     if (duplicateReference) return res.status(409).json({ error: 'This payment reference number was already submitted' });
 
     const pending = await Payment.findOne({ where: { appointment_id: appt.id, status: { [Op.in]: SUBMISSION_STATUSES } } });
@@ -119,12 +120,7 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
       return res.status(400).json({ error: 'Payment proof must be a valid JPG, PNG or WebP image.' });
     }
 
-    const previousPaid = Number(appt.amount_paid || 0);
-    const type = numericAmount >= Number(appt.remaining_balance)
-      ? 'full'
-      : previousPaid <= 0 && numericAmount <= Number(appt.down_payment || numericAmount)
-        ? 'down_payment'
-        : 'partial';
+    const type = 'full';
 
     let localFile = null;
     let localReference = null;

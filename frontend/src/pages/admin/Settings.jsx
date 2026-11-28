@@ -1,7 +1,10 @@
+import { useContentFade } from "../../utils/useContentFade";
 import { useEffect, useState } from "react";
-import { useAuth } from "../../contexts/AuthContext";
+import { useLocation } from "react-router-dom";
 import { useToast } from "../../contexts/ToastContext";
-import { settingsApi, authApi } from "../../services/api";
+import { settingsApi } from "../../services/api";
+import ActivityLogs from "./ActivityLogs";
+import ClientProfile from "../client/Profile";
 import StudioPaymentQR from "../../components/common/StudioPaymentQR";
 
 const TABS = [
@@ -11,6 +14,7 @@ const TABS = [
   { value: "booking", label: "Payment Policy" },
   { value: "cancellation", label: "Cancellation" },
   { value: "payment", label: "QR Payment" },
+  { value: "activity", label: "Activity Logs" },
 ];
 
 const DAY_KEYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -38,12 +42,12 @@ function InputField({ label, value, onChange, type = "text", disabled = false, h
 }
 
 export default function AdminSettings() {
-  const { user } = useAuth();
+  const location = useLocation();
   const { toast } = useToast();
 
-  const [tab, setTab] = useState("profile");
-  const [form, setForm] = useState({ name: user?.name || "", mobile: user?.mobile || "" });
-  const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get("tab") === "activity" ? "activity" : "profile");
+  const tabFade = useContentFade(tab, 350);
+  useEffect(()=>{if(new URLSearchParams(location.search).get("tab")==="activity")setTab("activity");},[location.search]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -68,57 +72,8 @@ export default function AdminSettings() {
     }
   };
 
-  const handleSaveProfile = async (e) => {
-    e.preventDefault();
-    try {
-      await authApi.updateProfile({ name: form.name, mobile: form.mobile });
-      toast("Profile saved.", "success");
-    } catch (err) {
-      toast(err.message || "Failed to save profile.", "error");
-    }
-  };
-
-  const handlePassword = async (e) => {
-    e.preventDefault();
-    if (passwords.next.length < 8) {
-      toast("Password must be at least 8 characters.", "error");
-      return;
-    }
-    if (passwords.next !== passwords.confirm) {
-      toast("Passwords do not match.", "error");
-      return;
-    }
-    try {
-      await authApi.changePassword(passwords.current, passwords.next);
-      setPasswords({ current: "", next: "", confirm: "" });
-      toast("Password updated.", "success");
-    } catch (err) {
-      toast(err.message || "Failed to update password.", "error");
-    }
-  };
-
-  if (!loading && loadError && !settings) return (
-    <div role="alert" className="max-w-xl rounded-xl bg-red-50 border border-red-200 text-red-800 p-6">
-      <h1 className="font-semibold text-lg">Could not load studio settings</h1>
-      <p className="text-sm mt-2">{loadError}</p>
-      <button type="button" onClick={() => window.location.reload()} className="mt-4 underline text-sm font-semibold">Retry</button>
-    </div>
-  );
-  if (loading || !settings) {
-    return (
-      <div className="animate-fade-in max-w-2xl">
-        <div className="mb-8">
-          <h1 className="font-display text-2xl font-semibold text-gray-900">Settings</h1>
-        </div>
-        <div className="h-32 flex items-center justify-center text-gray-400 text-sm">
-          Loading settings…
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="animate-fade-in max-w-2xl">
+    <div className={`animate-fade-in ${tab === "activity" ? "max-w-6xl" : "max-w-2xl"}`}>
       <div className="mb-8">
         <h1 className="font-display text-2xl font-semibold text-gray-900">Settings</h1>
         <p className="text-gray-500 text-sm mt-1">
@@ -127,7 +82,7 @@ export default function AdminSettings() {
       </div>
 
       {/* Tab nav */}
-      <div className="flex gap-1 mb-6 overflow-x-auto pb-1">
+      <div className="flex flex-wrap gap-2 mb-6">
         {TABS.map((t) => (
           <button
             key={t.value}
@@ -143,69 +98,14 @@ export default function AdminSettings() {
         ))}
       </div>
 
-      {/* My Profile */}
-      {tab === "profile" && (
-        <div className="flex flex-col gap-6">
-          <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-6">
-            <h2 className="font-semibold text-gray-900 mb-5">Admin Profile</h2>
-            <form onSubmit={handleSaveProfile} className="flex flex-col gap-4">
-              <InputField
-                label="Full Name"
-                value={form.name}
-                onChange={(v) => setForm((p) => ({ ...p, name: v }))}
-              />
-              <InputField
-                label="Mobile"
-                value={form.mobile}
-                onChange={(v) => setForm((p) => ({ ...p, mobile: v }))}
-                type="tel"
-              />
-              <InputField label="Email" value={user?.email || ""} disabled />
-              <button
-                type="submit"
-                className="self-start bg-gray-900 hover:bg-gray-800 text-white font-semibold px-8 py-3 rounded-xl text-sm transition-colors"
-              >
-                Save Profile
-              </button>
-            </form>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-6">
-            <h2 className="font-semibold text-gray-900 mb-5">Change Password</h2>
-            <form onSubmit={handlePassword} className="flex flex-col gap-4">
-              {[
-                { label: "Current Password", field: "current" },
-                { label: "New Password", field: "next" },
-                { label: "Confirm New Password", field: "confirm" },
-              ].map((f) => (
-                <div key={f.field}>
-                  <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">
-                    {f.label}
-                  </label>
-                  <input
-                    type="password"
-                    value={passwords[f.field]}
-                    onChange={(e) =>
-                      setPasswords((p) => ({ ...p, [f.field]: e.target.value }))
-                    }
-                    placeholder="••••••••"
-                    className="w-full bg-white border border-gray-200 focus:border-gray-400 text-gray-900 placeholder:text-gray-400 px-4 py-3 rounded-xl outline-none text-sm"
-                  />
-                </div>
-              ))}
-              <button
-                type="submit"
-                className="self-start border border-gray-200 hover:border-gray-400 text-gray-700 px-8 py-3 rounded-xl text-sm transition-colors"
-              >
-                Update Password
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <div ref={tabFade}>
+      {tab === "activity" && <ActivityLogs />}
+      {tab !== "profile" && tab !== "activity" && loading && <p className="text-gray-400 text-sm py-6">Loading settings…</p>}
+      {tab !== "profile" && tab !== "activity" && !loading && !settings && <div role="alert" className="bg-white border border-gray-200 rounded-xl p-5 text-sm"><p>{loadError || "Studio settings unavailable."}</p><button onClick={() => window.location.reload()} className="underline mt-3">Retry</button></div>}
+      {tab === "profile" && <ClientProfile embedded />}
 
       {/* Studio Info */}
-      {tab === "studio" && (
+      {settings && tab === "studio" && (
         <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-6">
           <h2 className="font-semibold text-gray-900 mb-5">Studio Information</h2>
           <div className="flex flex-col gap-4">
@@ -273,7 +173,7 @@ export default function AdminSettings() {
       )}
 
       {/* Operating hours and capacity */}
-      {tab === "availability" && (
+      {settings && tab === "availability" && (
         <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-4 sm:p-6">
           <h2 className="font-semibold text-gray-900 mb-1">Default Operating Rules</h2>
           <p className="text-gray-500 text-sm mb-6">These rules generate client booking slots automatically. Admin Schedules only overrides specific dates or times.</p>
@@ -337,57 +237,11 @@ export default function AdminSettings() {
       )}
 
       {/* Booking Policy */}
-      {tab === "booking" && (
+      {settings && tab === "booking" && (
         <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-6">
           <h2 className="font-semibold text-gray-900 mb-5">Payment & Check-in Policy</h2>
           <div className="flex flex-col gap-5">
-            <div>
-              <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">
-                Down Payment Type
-              </label>
-              <div className="flex gap-3">
-                {["fixed", "percentage"].map((type) => (
-                  <button
-                    key={type}
-                    onClick={() => setSettings((s) => ({ ...s, down_payment_type: type }))}
-                    className={`flex-1 py-3 rounded-xl border-2 text-sm font-medium transition-all ${
-                      settings.down_payment_type === type
-                        ? "border-gray-900 bg-gray-50 text-gray-900"
-                        : "border-gray-200 text-gray-500 hover:border-gray-300"
-                    }`}
-                  >
-                    {type === "fixed" ? "Fixed Amount (₱)" : "Percentage (%)"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">
-                {settings.down_payment_type === "fixed"
-                  ? "Down Payment Amount (₱)"
-                  : "Down Payment Percentage (%)"}
-              </label>
-              <input
-                type="number"
-                value={settings.down_payment_value}
-                min="1"
-                max={settings.down_payment_type === "percentage" ? "100" : undefined}
-                onChange={(e) =>
-                  setSettings((s) => ({
-                    ...s,
-                    down_payment_value: parseFloat(e.target.value) || 0,
-                  }))
-                }
-                className="w-full bg-white border border-gray-200 focus:border-gray-400 text-gray-900 px-4 py-3 rounded-xl outline-none text-sm"
-              />
-              <p className="text-gray-400 text-xs mt-1">
-                {settings.down_payment_type === "fixed"
-                  ? `Clients pay ₱${Number(settings.down_payment_value).toLocaleString()} upon booking regardless of total price.`
-                  : `Clients pay ${settings.down_payment_value}% of their total booking upon booking.`}
-              </p>
-            </div>
-
+            <p className="text-sm text-gray-500">Full payment is required in one transaction before the session. The admin verifies the payment proof.</p>
             <div>
               <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">
                 Check-in Grace Period (minutes)
@@ -414,8 +268,6 @@ export default function AdminSettings() {
             <button
               onClick={() =>
                 saveSettings({
-                  down_payment_type: settings.down_payment_type,
-                  down_payment_value: settings.down_payment_value,
                   grace_period_minutes: settings.grace_period_minutes,
                 })
               }
@@ -428,7 +280,7 @@ export default function AdminSettings() {
       )}
 
       {/* Cancellation Policy */}
-      {tab === "cancellation" && (
+      {settings && tab === "cancellation" && (
         <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-6">
           <h2 className="font-semibold text-gray-900 mb-5">
             Cancellation & Reschedule Policy
@@ -478,32 +330,6 @@ export default function AdminSettings() {
               </p>
             </div>
 
-            <div className="flex items-start gap-3 p-4 bg-gray-50 border border-gray-200 rounded-xl">
-              <input
-                type="checkbox"
-                id="noShowForfeits"
-                checked={settings.no_show_forfeits_downpayment}
-                onChange={(e) =>
-                  setSettings((s) => ({
-                    ...s,
-                    no_show_forfeits_downpayment: e.target.checked,
-                  }))
-                }
-                className="mt-0.5 w-4 h-4 accent-gray-900"
-              />
-              <div>
-                <label
-                  htmlFor="noShowForfeits"
-                  className="text-gray-900 text-sm font-medium cursor-pointer"
-                >
-                  No-shows forfeit their down payment
-                </label>
-                <p className="text-gray-500 text-xs mt-0.5">
-                  When enabled, clients are notified their down payment is non-refundable if
-                  they don't show up.
-                </p>
-              </div>
-            </div>
 
             <div className="bg-orange-50 border border-orange-200 rounded-xl px-4 py-3 text-xs text-orange-700 leading-relaxed">
               These policy rules are displayed to clients during cancellation/reschedule requests
@@ -515,7 +341,6 @@ export default function AdminSettings() {
                 saveSettings({
                   cancellation_hours: settings.cancellation_hours,
                   reschedule_hours: settings.reschedule_hours,
-                  no_show_forfeits_downpayment: settings.no_show_forfeits_downpayment,
                 })
               }
               className="self-start bg-gray-900 hover:bg-gray-800 text-white font-semibold px-8 py-3 rounded-xl text-sm transition-colors"
@@ -527,7 +352,7 @@ export default function AdminSettings() {
       )}
 
       {/* QR Payment */}
-      {tab === "payment" && (
+      {settings && tab === "payment" && (
         <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-6">
           <h2 className="font-semibold text-gray-900 mb-5">QR Ph Payment Numbers</h2>
           <div className="flex flex-col gap-5">
@@ -592,6 +417,7 @@ export default function AdminSettings() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

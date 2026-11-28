@@ -1,3 +1,5 @@
+import { useContentFade } from "../../utils/useContentFade";
+import PersonAvatar from "../../components/common/PersonAvatar";
 import { useEffect, useState } from "react";
 import { useToast } from "../../contexts/ToastContext";
 import { paymentsApi } from "../../services/api";
@@ -8,7 +10,6 @@ export default function AdminPayments() {
   const [payments, setPayments] = useState([]);
   const [selected, setSelected] = useState(null);
   const [filter, setFilter] = useState("all");
-  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [proofImage, setProofImage] = useState(null);
   const [proofError, setProofError] = useState('');
@@ -52,15 +53,9 @@ export default function AdminPayments() {
 
   useEffect(() => { load(); }, []);
 
-  const filtered = payments.filter((p) => {
-    const matchesFilter = filter === "all" || p.status === filter;
-    const q = search.toLowerCase();
-    const matchesSearch =
-      !q ||
-      (p.appointment?.tracking_number || "").toLowerCase().includes(q) ||
-      (p.client?.name || "").toLowerCase().includes(q);
-    return matchesFilter && matchesSearch;
-  });
+  const listFade = useContentFade(filter, 320);
+  const detailFade = useContentFade(selected?.id, 350);
+  const filtered = payments.filter((p) => filter === "all" || p.status === filter);
 
   const updatePaymentStatus = async (payment, newStatus) => {
     setLoading(true);
@@ -101,7 +96,7 @@ export default function AdminPayments() {
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2 mb-4">
+      <div className="flex flex-wrap gap-2 mb-5">
         {filterOptions.map((f) => (
           <button
             key={f.value}
@@ -117,19 +112,9 @@ export default function AdminPayments() {
         ))}
       </div>
 
-      <div className="mb-6">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by tracking # or client name…"
-          className="w-full max-w-sm bg-white border border-gray-200 focus:border-gray-400 text-gray-900 placeholder:text-gray-400 px-3 py-2 rounded-xl text-sm outline-none"
-        />
-      </div>
-
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Table */}
-        <div className="xl:col-span-2 overflow-x-auto">
+        <div ref={listFade} className="xl:col-span-2 overflow-x-auto">
           <table className="w-full text-sm min-w-[560px]">
             <thead>
               <tr className="border-b border-gray-200">
@@ -160,7 +145,7 @@ export default function AdminPayments() {
                       {p.appointment?.tracking_number || "—"}
                     </td>
                     <td className="py-3 pr-4 text-gray-900 text-xs">
-                      {p.client?.name || "—"}
+                      <span className="flex items-center gap-2"><PersonAvatar id={p.client?.id || p.client_id} name={p.client?.name}/>{p.client?.name || "—"}</span>
                     </td>
                     <td className="py-3 pr-4 text-gray-500 text-xs capitalize">
                       {(p.type || "").replace("_", " ")}
@@ -192,7 +177,7 @@ export default function AdminPayments() {
         </div>
 
         {/* Detail panel */}
-        <div className="xl:col-span-1">
+        <div ref={detailFade} className="xl:col-span-1">
           {selected ? (
             <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-5 sticky top-4">
               <div className="flex items-center justify-between mb-4">

@@ -1,3 +1,4 @@
+import { useContentFade } from "../../utils/useContentFade";
 import { useEffect, useMemo, useState } from "react";
 import { useToast } from "../../contexts/ToastContext";
 import { availabilityApi, schedulesApi } from "../../services/api";
@@ -17,6 +18,7 @@ export default function AdminSchedules() {
   const [selectedDate, setSelectedDate] = useState(studioToday());
   const [availability, setAvailability] = useState(null);
   const [overrides, setOverrides] = useState([]);
+  const [daySaving,setDaySaving]=useState(false);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -51,6 +53,10 @@ export default function AdminSchedules() {
     loadSchedules();
   }, [selectedDate]);
 
+  async function reopenDay(){
+    if(!availability?.whole_day_blocked || availability.date!==selectedDate)return;
+    setDaySaving(true);try{await schedulesApi.setWholeDay(selectedDate,false);toast("Date reopened.","success");await loadSchedules();}catch(e){toast(e.message||"Could not update date.","error");}finally{setDaySaving(false);}
+  }
   const resetForm = () => {
     setEditingId(null);
     setNewTime("09:00");
@@ -157,11 +163,12 @@ export default function AdminSchedules() {
   });
 
   const slots = availability?.slots || [];
+  const calendarFade = useContentFade(`${selectedDate}:${loading}`, 320);
 
   return (
     <div className="animate-fade-in max-w-5xl">
       <div className="mb-6 sm:mb-8">
-        <h1 className="font-display text-2xl font-semibold text-gray-900">Schedule Management</h1>
+        <h1 className="font-display text-2xl font-semibold text-gray-900">Booking Calendar</h1>
         <p className="text-gray-500 text-sm mt-1">
           Default slots come from Settings. Use overrides only for special dates, blocks, or capacity changes.
         </p>
@@ -171,6 +178,7 @@ export default function AdminSchedules() {
         <input
           type="date"
           value={selectedDate}
+          disabled={daySaving}
           onChange={(e) => { setSelectedDate(e.target.value); resetForm(); }}
           className="w-full sm:w-auto bg-white border border-gray-200 focus:border-gray-400 text-gray-900 px-4 py-2.5 rounded-xl text-sm outline-none"
         />
@@ -180,8 +188,10 @@ export default function AdminSchedules() {
         >
           {showForm && !editingId ? "Close Override Form" : "+ Add Special Override"}
         </button>
+        {availability?.whole_day_blocked && <button type="button" disabled={loading||daySaving||availability.date!==selectedDate} onClick={reopenDay} className="border rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50">{daySaving?"Saving…":"Reopen date"}</button>}
       </div>
 
+      {availability?.whole_day_blocked && <p className="mb-4 text-sm font-semibold">Entire date blocked. Slot overrides are preserved and will resume when reopened.</p>}
       {showForm && (
         <div className="bg-white rounded-2xl border border-gray-200 card-shadow p-4 sm:p-5 mb-6">
           <h3 className="font-semibold text-gray-900 text-sm mb-4">{editingId ? "Edit override" : "Special override"} — {selectedDate}</h3>
@@ -238,7 +248,7 @@ export default function AdminSchedules() {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-gray-200 card-shadow overflow-hidden">
+      <div ref={calendarFade} className="bg-white rounded-2xl border border-gray-200 card-shadow overflow-hidden">
         <div className="p-4 border-b border-gray-200 bg-gray-50">
           <p className="text-gray-900 font-semibold text-sm">{formattedDate}</p>
           <p className="text-gray-500 text-xs mt-0.5">
@@ -281,7 +291,7 @@ export default function AdminSchedules() {
                       </td>
                       <td className="px-4 py-4">
                         <div className="flex flex-wrap gap-2">
-                          <button onClick={() => toggleBlock(slot)} className="text-xs border border-gray-200 hover:border-gray-400 px-2.5 py-1.5 rounded-lg">
+                          <button disabled={availability?.whole_day_blocked} onClick={() => toggleBlock(slot)} className="text-xs border border-gray-200 hover:border-gray-400 px-2.5 py-1.5 rounded-lg">
                             {slot.blocked ? "Unblock" : "Block"}
                           </button>
                           <button onClick={() => editOverride(slot)} className="text-xs border border-gray-200 hover:border-gray-400 px-2.5 py-1.5 rounded-lg">
@@ -303,18 +313,6 @@ export default function AdminSchedules() {
         )}
       </div>
 
-      <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {[
-          { l: "Default", d: "Generated automatically from Settings." },
-          { l: "Override", d: "Special date/time rule created here." },
-          { l: "Reset", d: "Removes the override and restores Settings defaults." },
-        ].map((item) => (
-          <div key={item.l} className="bg-white rounded-xl border border-gray-200 p-3">
-            <p className="text-gray-800 text-xs font-semibold">{item.l}</p>
-            <p className="text-gray-500 text-xs mt-1">{item.d}</p>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
