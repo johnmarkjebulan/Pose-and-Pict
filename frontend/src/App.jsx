@@ -84,7 +84,7 @@ export default function App() {
       <Route path="/staff/settings" element={<ClientProfile />} />
       <Route path="/staff/queue" element={<AdminQueue />} />
       <Route path="/staff/appointments" element={<StaffAppointments />} />
-      <Route path="/staff/scanner" element={<Navigate to="/staff/dashboard" replace />} />
+      <Route path="/staff/scanner" element={<Navigate to="/staff/queue" replace />} />
       <Route path="/staff/clients" element={<StaffClients />} />
       <Route path="/staff/posts" element={<StaffPosts />} />
       <Route path="/staff/feedback" element={<StaffFeedback />} />

@@ -5,6 +5,7 @@ import { useToast } from "../../contexts/ToastContext";
 import { appointmentsApi } from "../../services/api";
 import { StatusBadge } from "../../components/common/StatusBadge";
 import { studioToday } from "../../utils/date";
+import SessionStatus from "../../components/common/SessionStatus";
 
 const READY = ["confirmed", "rescheduled", "waiting", "checked_in"];
 const PAID = ["verified", "fully_paid"];
@@ -146,9 +147,10 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
         : await appointmentsApi.completeSession(booking.id, method);
       setBooking(updated);
       onChanged?.();
+      window.dispatchEvent(new Event("pose:session-changed"));
       setConfirming("");
       setHistory(await appointmentsApi.scanHistory(updated.id).catch(() => []));
-      toast(action === "checkin" ? "Checked in and added to queue." : action === "start" ? "Session started." : "Photo session completed.", "success");
+      toast(action === "checkin" ? "Booking approved. Client added to the waiting queue." : action === "start" ? "Session approved and started. Countdown is now active." : "Photo session completed.", "success");
     } catch (err) {
       setError(err.message || "Unable to update this session.");
       const fresh = await appointmentsApi.find(booking.id).catch(() => null);
@@ -206,13 +208,14 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
         <div><p className="text-xs text-gray-400 mb-1">Verified Amount Paid</p><p className="font-semibold text-sm">₱{Number(booking.amount_paid || 0).toLocaleString()}</p></div>
         {booking.service_start_at && <div className="col-span-2"><p className="text-xs text-gray-400 mb-1">Session Started</p><p className="font-semibold text-sm">{new Date(booking.service_start_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })}</p></div>}
       </div>
+      <SessionStatus appointment={booking} />
       {!startEligible && !isOngoing && booking.status !== "completed" && <div className="bg-orange-50 text-orange-800 border border-orange-200 p-4 rounded-xl text-sm">
         {booking.date !== today ? `This booking is scheduled for ${booking.date}. It cannot start today.` : !READY.includes(booking.status) ? "Only confirmed bookings can start a photo session." : "Admin must verify the full payment before the session can start."}
       </div>}
       {(startEligible || canComplete) && <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
-        {confirming === "" ? <button type="button" onClick={()=>setConfirming(isOngoing ? "complete" : needsCheckin ? "checkin" : "start")} disabled={working} className="w-full bg-gray-900 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold text-sm disabled:opacity-50">{isOngoing ? "Complete Photo Session" : needsCheckin ? "Check In" : "Start Photo Session"}</button> : <>
-          <p className="text-sm font-medium">{confirming === "checkin" ? `Check in ${booking.tracking_number} and add to the queue?` : confirming === "start" ? `Confirm that ${booking.client?.name || 'this client'} is ready to start taking pictures?` : `Mark ${booking.tracking_number} as Session Completed?`}</p>
-          <div className="flex gap-2"><button type="button" disabled={working} onClick={()=>changeSession(confirming)} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-3 py-3 text-sm font-semibold disabled:opacity-50">{working ? "Saving..." : "Yes, Confirm"}</button><button type="button" onClick={()=>setConfirming("")} className="px-5 border border-gray-200 rounded-xl text-sm font-semibold">Cancel</button></div>
+        {confirming === "" ? <button type="button" onClick={()=>setConfirming(isOngoing ? "complete" : needsCheckin ? "checkin" : "start")} disabled={working} className="w-full bg-gray-900 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold text-sm disabled:opacity-50">{isOngoing ? "Complete Photo Session" : needsCheckin ? "Approve & Check In" : "Approve & Start Session"}</button> : <>
+          <p className="text-sm font-medium">{confirming === "checkin" ? `Approve ${booking.tracking_number} for check-in and add the client to the waiting queue?` : confirming === "start" ? `Approve and start the photo session for ${booking.client?.name || 'this client'}? The session timer will begin immediately.` : `Mark ${booking.tracking_number} as Session Completed?`}</p>
+          <div className="flex gap-2"><button type="button" disabled={working} onClick={()=>changeSession(confirming)} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-3 py-3 text-sm font-semibold disabled:opacity-50">{working ? "Saving..." : confirming === "checkin" ? "Yes, Approve Check-In" : confirming === "start" ? "Yes, Start Session" : "Yes, Complete Session"}</button><button type="button" onClick={()=>setConfirming("")} className="px-5 border border-gray-200 rounded-xl text-sm font-semibold">Cancel</button></div>
         </>}
       </div>}
       <div className="bg-white rounded-2xl border border-gray-200 p-5">
