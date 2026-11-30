@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const {sessionBinding}=require('../src/utils/sessionBinding');
 const {User} = require('../src/models');
 const {createProfilePictureRouter} = require('../src/routes/identity/profile-picture');
 const {createProfileStore, profileMime, profilePath, MAX_PROFILE_BYTES} = require('../src/utils/profilePicture');
@@ -26,9 +27,10 @@ test('authenticated profile picture HTTP routes support all roles, isolated owne
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'pose-profile-test-'));
   const oldSecret=process.env.JWT_SECRET; const oldFind=User.findByPk;
   process.env.JWT_SECRET='isolated-test-secret-only-not-for-production-0123456';
-  const users=ids.map((id,i)=>({id,name:'Test',email:'test@example.invalid',role:['admin','staff','client'][i],is_active:true}));
+  const users=ids.map((id,i)=>({id,name:'Test',email:'test@example.invalid',role:['admin','staff','client'][i],is_active:true,password_hash:`profile-test-hash-${i}`}));
   User.findByPk=async id=>users.find(u=>u.id===id)||null;
-  const tokens=users.map(u=>jwt.sign({id:u.id},process.env.JWT_SECRET));
+  const issueToken=u=>jwt.sign({id:u.id,session_binding:sessionBinding(u.password_hash)},process.env.JWT_SECRET);
+  const tokens=users.map(issueToken);
   const app=express();app.use('/picture',createProfilePictureRouter({store:createProfileStore(dir)}));
   app.use((err,req,res,next)=>res.status(err.status||500).json({error:err.message}));
   const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
@@ -65,6 +67,13 @@ test('authenticated profile picture HTTP routes support all roles, isolated owne
   assert.equal((await (await request('GET',2)).json()).image,null);
   assert.equal((await (await view(0,ids[2])).json()).image,null);
   assert.match((await (await request('GET',0)).json()).image,/^data:image\/png/);
+  // The same real middleware must reject legacy tokens and invalidate changed passwords.
+  const legacy=jwt.sign({id:users[2].id},process.env.JWT_SECRET);
+  assert.equal((await fetch(url,{headers:{Authorization:'Bearer '+legacy}})).status,401);
+  users[2].password_hash='profile-test-changed-hash';
+  assert.equal((await request('GET',2)).status,401);
+  tokens[2]=issueToken(users[2]);
+  assert.equal((await request('GET',2)).status,200);
   users[1].is_active=false;assert.equal((await request('GET',1)).status,401);
 });
 

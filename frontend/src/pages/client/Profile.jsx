@@ -37,7 +37,8 @@ export default function ClientProfile({ embedded = false }) {
     try {
       await authApi.changePassword(passwords.current, passwords.next);
       setPasswords({ current: "", next: "", confirm: "" });
-      toast("Password changed successfully.", "success");
+      toast("Password changed successfully. Please log in again.", "success");
+      window.dispatchEvent(new Event("sp:unauthorized"));
     } catch (err) {
       toast(err?.message || "Current password is incorrect.", "error");
     } finally {

@@ -222,12 +222,18 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
   try {
     const status = req.body.status;
     const notes = String(req.body.notes || '').trim().slice(0, 2000) || null;
-    const {payment,appt}=await sequelize.transaction(async transaction=>{
+    const {payment,appt,result,changed}=await sequelize.transaction(async transaction=>{
     await lockStudio(StudioSettings,transaction);
     const payment = await Payment.findByPk(req.params.id,{transaction,lock:transaction.LOCK.UPDATE});
     if (!payment) throw problem('Payment not found',404);
 
     if (!['under_verification', 'verified', 'rejected'].includes(status)) throw problem('Invalid payment status',400);
+    // An identical approval retry is read-only; never re-record money or emit duplicate notices.
+    if (payment.status === status) {
+      const result = await Payment.findByPk(payment.id, { include, attributes: { exclude: ['proof_data'] }, transaction });
+      if (!result) throw problem('Payment not found',404);
+      return {payment,result,changed:false};
+    }
     if (payment.status === 'verified') throw problem('Verified payments are final and cannot be changed',409);
     if (payment.status === 'rejected') throw problem('Rejected payments are final; ask the client to submit a new proof',409);
 
@@ -251,8 +257,12 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
       verified_at: FINAL_STATUSES.includes(status) ? new Date() : null,
     }, { transaction });
     await recalculateAppointmentPayment(appt,transaction);
-    return {payment,appt};
+    // Read the response before commit so a failed read rolls back the primary update.
+    const result = await Payment.findByPk(payment.id, { include, attributes: { exclude: ['proof_data'] }, transaction });
+    if (!result) throw problem('Payment response unavailable',503);
+    return {payment,appt,result,changed:true};
     });
+    if (!changed) return res.json({payment:result});
 
     const messages = {
       under_verification: ['Payment Under Review', `Your payment of ₱${Number(payment.amount).toLocaleString('en-PH')} is being reviewed.`],
@@ -268,7 +278,6 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
       payment.id,
     );
 
-    const result = await Payment.findByPk(payment.id, { include, attributes: { exclude: ['proof_data'] } });
     res.json({ payment: result });
   } catch (err) { next(err); }
 });

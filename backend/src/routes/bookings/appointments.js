@@ -40,7 +40,8 @@ async function generateTracking(transaction) {
   const prefix = `SP-${year}-`;
   const latest = await Appointment.findOne({
     where: { tracking_number: { [Op.like]: `${prefix}%` } },
-    order: [['tracking_number', 'DESC']],
+    // Sort by length first to retain numeric order after SP-YYYY-9999.
+    order: [[sequelize.fn('CHAR_LENGTH',sequelize.col('tracking_number')), 'DESC'], ['tracking_number', 'DESC']],
     attributes: ['tracking_number'],
     transaction,
     lock: transaction?.LOCK?.UPDATE,

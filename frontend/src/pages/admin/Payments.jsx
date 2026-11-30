@@ -58,6 +58,7 @@ export default function AdminPayments() {
   const filtered = payments.filter((p) => filter === "all" || p.status === filter);
 
   const updatePaymentStatus = async (payment, newStatus) => {
+    if(loading)return;
     setLoading(true);
     try {
       await paymentsApi.update(payment.id, { status: newStatus });
@@ -71,7 +72,19 @@ export default function AdminPayments() {
       await load();
       setSelected(null);
     } catch (e) {
-      toast(e.message || "Failed to update payment.", "error");
+      // The write may have committed even if the network response was lost. Read, never auto-retry.
+      if(!e.status || e.status>=500 || e.status===409){
+        try{
+          const rows=await paymentsApi.getAll({appointment_id:payment.appointment_id});
+          const current=rows.find(p=>p.id===payment.id);
+          if(current?.status===newStatus){
+            toast("Payment status confirmed. No duplicate update was submitted.","success");
+            await load();setSelected(null);return;
+          }
+          if(current){await load();setSelected(current);}
+        }catch{ /* keep original error and advise refreshing */ }
+      }
+      toast(e.message || "Unable to confirm the update. Refresh before trying again.", "error");
     } finally {
       setLoading(false);
     }

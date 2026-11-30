@@ -3,9 +3,14 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { User, ActivityLog } = require('../../models');
 const { authenticate } = require('../../middleware/auth');
+const {sessionBinding}=require('../../utils/sessionBinding');
+async function recordAuthEvent(data){
+  try { await ActivityLog.create(data); }
+  catch(err){ console.error('Auth activity logging failed:',err.message); }
+}
 
 const sign = (user) => jwt.sign(
-  { id: user.id, name: user.name, email: user.email, role: user.role },
+  { id: user.id, name: user.name, email: user.email, role: user.role, session_binding:sessionBinding(user.password_hash) },
   process.env.JWT_SECRET,
   { expiresIn: process.env.JWT_EXPIRES_IN || '7d' },
 );
@@ -32,7 +37,7 @@ router.post('/register', async (req, res, next) => {
       password_hash: await bcrypt.hash(password, 12),
       role: 'client',
     });
-    await ActivityLog.create({
+    await recordAuthEvent({
       user_id: user.id, user_name: user.name, action: 'CLIENT_REGISTER',
       description: `New client registration: ${email}`,
       entity_type: 'auth', entity_id: user.id, ip_address: req.ip,
@@ -54,7 +59,7 @@ router.post('/login', async (req, res, next) => {
     if (!user || !(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ error: 'Invalid email or password' });
     if (user.is_active === false) return res.status(403).json({ error: 'This account has been disabled. Please contact the studio owner.' });
     const loginAction = user.role === 'admin' ? 'ADMIN_LOGIN' : user.role === 'staff' ? 'STAFF_LOGIN' : 'CLIENT_LOGIN';
-    await ActivityLog.create({ user_id: user.id, user_name: user.name, action: loginAction, description: `${user.role} logged in`, entity_type: 'auth', entity_id: user.id, ip_address: req.ip });
+    await recordAuthEvent({ user_id: user.id, user_name: user.name, action: loginAction, description: `${user.role} logged in`, entity_type: 'auth', entity_id: user.id, ip_address: req.ip });
     const { password_hash: _, ...safe } = user.toJSON();
     res.json({ user: safe, token: sign(user) });
   } catch (err) { next(err); }

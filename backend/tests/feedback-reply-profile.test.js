@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const {sessionBinding}=require('../src/utils/sessionBinding');
 const { User, Feedback } = require('../src/models');
 const { createProfilePictureRouter } = require('../src/routes/identity/profile-picture');
 const feedbackRouter = require('../src/routes/engagement/feedback');
@@ -11,7 +12,7 @@ const fs = require('node:fs');
 const id = n => `${String(n).padStart(8,'0')}-1111-4111-a111-111111111111`;
 
 test('feedback replies expose actual authors and scoped pictures, not the whole account directory', async t => {
-  const users = ['admin','staff','client','client'].map((role,i)=>({id:id(i+1),name:`Test ${role} ${i}`,role,is_active:true}));
+  const users = ['admin','staff','client','client'].map((role,i)=>({id:id(i+1),name:`Test ${role} ${i}`,role,is_active:true,password_hash:`reply-test-hash-${i}`}));
   const rows = [
     {id:id(10),client_id:id(3),replied_by:id(1),staff_reply:'Admin reply'},
     {id:id(11),client_id:id(3),replied_by:id(2),staff_reply:'Staff reply'},
@@ -38,7 +39,7 @@ test('feedback replies expose actual authors and scoped pictures, not the whole 
   const server=app.listen(0,'127.0.0.1'); await new Promise(resolve=>server.once('listening',resolve));
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));User.findByPk=old.findByPk;Feedback.findOne=old.findOne;Feedback.findAll=old.findAll;if(old.secret===undefined)delete process.env.JWT_SECRET;else process.env.JWT_SECRET=old.secret;});
   const url=`http://127.0.0.1:${server.address().port}`;
-  const get=(route,viewer)=>fetch(url+route,{headers:viewer?{Authorization:`Bearer ${jwt.sign({id:id(viewer)},process.env.JWT_SECRET)}`}:{}});
+  const get=(route,viewer)=>fetch(url+route,{headers:viewer?{Authorization:`Bearer ${jwt.sign({id:id(viewer),session_binding:sessionBinding(users.find(u=>u.id===id(viewer)).password_hash)},process.env.JWT_SECRET)}`}:{}});
   const picture=(row,viewer)=>get(`/picture/feedback-reply/${id(row)}`,viewer);
   assert.equal((await picture(10)).status,401);
   assert.deepEqual(await (await picture(10,3)).json(),{accountId:id(1),image:`picture-for-${id(1)}`});
