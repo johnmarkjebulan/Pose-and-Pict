@@ -1,4 +1,3 @@
-import {SlotTimeEntry} from "../../components/common/EditableTime";
 import {numberValue} from "../../utils/smartInputs.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
@@ -257,7 +256,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
           ) : !selectedAvailability || selectedAvailability.slots.length === 0 ? (
             <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-500">No studio time slots are available for this date.</div>
           ) : (
-            <><SlotTimeEntry key={selectedDate+':'+packageId} slots={selectedAvailability.slots} onSelect={onSelectTime}/><div className="pp-book-time-grid">
+            <div className="pp-book-time-grid">
               {selectedAvailability.slots.map((slot) => {
                 const isSel = selectedTime === slot.time;
                 return (
@@ -270,7 +269,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
                   </button>
                 );
               })}
-            </div></>
+            </div>
           )}
         </div>
       ) : <div className="py-6 text-center"><h3 className="text-sm font-semibold text-gray-900">Available times</h3><p className="text-sm text-gray-500 mt-2">Choose a date on the calendar to see available sessions.</p></div>}

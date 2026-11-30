@@ -1,4 +1,3 @@
-import {SlotTimeEntry} from "../../components/common/EditableTime";
 import PhotoRelease from "../../components/common/PhotoRelease";
 import {isProcessing,displayStatus} from "../../utils/photoRelease.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
@@ -345,7 +344,6 @@ export default function ClientAppointments() {
               <p className="text-xs text-gray-500">Your original slot stays reserved until approval. The preferred slot is not guaranteed.</p>
               {(scheduleTiming(confirmingAppt).scheduled-Date.now())/3600000 < Number(settings.reschedule_hours ?? 48) && <p className="rounded-lg border border-amber-200 p-2 text-xs text-amber-700">Short-notice request. Admin will decide whether to approve it.</p>}
               <label className="block text-xs">Preferred date<input type="date" min={studioToday()} value={preferredDate} disabled={requestBusy} onChange={e=>{setPreferredDate(e.target.value);setPreferredTime("");setPreferredSlots([]);}} className="block w-full border rounded-lg p-2 mt-1" /></label>
-              <SlotTimeEntry key={preferredDate} slots={preferredSlots} disabled={requestBusy || !preferredDate || slotLoading} onSelect={setPreferredTime}/>
               <label className="block text-xs">Preferred time<select value={preferredTime} disabled={requestBusy || !preferredDate || slotLoading} onChange={e=>setPreferredTime(e.target.value)} className="block w-full border rounded-lg p-2 mt-1 bg-white"><option value="">{slotLoading?"Loading times...":"Select available time"}</option>{preferredSlots.map(s=><option key={s.time} value={s.time}>{formatTime12(s.time)}</option>)}</select></label>
               {slotError && <p role="alert" className="text-xs text-red-600">{slotError}</p>}
               {preferredDate && !slotLoading && !slotError && !preferredSlots.length && <p className="text-xs text-gray-500">No available replacement times on this date. Choose another date.</p>}

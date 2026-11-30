@@ -6,7 +6,7 @@ export default function EditableTime({value,onChange,disabled=false,className=''
  useEffect(()=>{if(value!==emitted.current){emitted.current=value;setDraft(timeDisplay(value));}},[value]);
  function change(raw){setDraft(raw);emitted.current=raw;onChange(raw);}
  const parsed=parseTypedTime(draft);
- return <div className="min-w-0 space-y-1"><input type="text" aria-label={label} value={draft} disabled={disabled} onChange={e=>change(e.target.value)} onBlur={()=>{if(parsed)setDraft(timeDisplay(parsed));}} placeholder="2:00 PM" className={className} aria-invalid={!!draft&&!parsed}/>{!disabled&&<details className="text-xs text-gray-500"><summary className="cursor-pointer">Choose time instead</summary><input aria-label={label+' picker'} type="time" value={parsed||''} onChange={e=>change(e.target.value?timeDisplay(e.target.value):'')} className="block w-full min-w-0 border rounded-lg p-2 mt-1 bg-white"/></details>}{!disabled&&draft&&!parsed&&<p className="text-xs text-red-600" role="alert">Use HH:MM AM/PM (e.g. 2:30 PM).</p>}</div>;
+ return <div className="min-w-0 space-y-1"><input type="text" aria-label={label} value={draft} disabled={disabled} onChange={e=>change(e.target.value)} onBlur={()=>{if(parsed)setDraft(timeDisplay(parsed));}} placeholder="2:00 PM" className={className} aria-invalid={!!draft&&!parsed}/>{!disabled&&draft&&!parsed&&<p className="text-xs text-red-600" role="alert">Use HH:MM AM/PM (e.g. 2:30 PM).</p>}</div>;
 }
 // Only select a slot actually returned by the availability API. Existing picker stays.
 export function SlotTimeEntry({slots,onSelect,disabled=false,label='Type available time'}){
