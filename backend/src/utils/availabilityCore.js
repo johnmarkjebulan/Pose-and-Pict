@@ -1,6 +1,7 @@
 const { dateKeyInTimeZone, isValidTime, weekdayKey, minutesFromTime, timeFromMinutes } = require('./dateTime');
 
 const { durationSlotError } = require('./schedulingPolicy');
+const { scheduledTime } = require('./sessionSecurity');
 const WHOLE_DAY = 'ALL_DAY';
 const OCCUPYING_STATUSES = [
   'pending',
@@ -41,8 +42,9 @@ function normalizeSettings(settings) {
     ...raw,
     business_hours: { ...DEFAULT_HOURS, ...parseJsonObject(raw.business_hours, {}) },
     daily_capacity: Math.max(1, Number(raw.daily_capacity || 10)),
-    slot_capacity: Math.max(1, Number(raw.slot_capacity || 3)),
-    slot_interval_minutes: Math.max(15, Math.min(240, Number(raw.slot_interval_minutes || 60))),
+    slot_capacity: 1,
+    preparation_buffer_minutes: [0,5,10,15].includes(parseJsonObject(raw.business_hours, {})._preparation_buffer_minutes) ? parseJsonObject(raw.business_hours, {})._preparation_buffer_minutes : 5,
+    slot_interval_minutes: Math.max(5, Math.min(240, Number(raw.slot_interval_minutes || 60))),
   };
 }
 
@@ -81,11 +83,15 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
   const slots = times.map((time) => {
     const override = overrideMap.get(time);
     const blocked = wholeDayBlocked || Boolean(override?.blocked);
-    const capacity = Math.max(1, Number(override?.max_capacity || settings.slot_capacity));
+    const capacity = 1; // One studio: legacy capacity overrides cannot permit simultaneous reservations.
     const booked = occupying.filter((a) => a.time === time).length;
     const slotRemaining = Math.max(0, capacity - booked);
-    const reason = durationMinutes == null ? null : durationSlotError(date, time, durationMinutes, settings, occupying, schedules, now);
-    const remaining = reason ? 0 : Math.max(0, Math.min(slotRemaining, dailyRemaining, durationMinutes == null ? slotRemaining : 1));
+    const stamp = scheduledTime({ date, time });
+    const reason = blocked ? 'Blocked' : stamp <= now ? 'Past time'
+      : slotRemaining <= 0 ? 'Slot capacity reached'
+      : dailyRemaining <= 0 ? 'Daily capacity reached'
+      : durationMinutes == null ? null : durationSlotError(date, time, durationMinutes, settings, occupying, schedules, now);
+    const remaining = reason ? 0 : Math.max(0, Math.min(slotRemaining, dailyRemaining));
     return {
       time,
       capacity,
@@ -105,11 +111,14 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
     const value = s.toJSON ? s.toJSON() : s;
     return !value.blocked;
   });
-  const closed = wholeDayBlocked || date < today || ((baseClosed || generated.length === 0) && !hasSpecialOpening) || slots.length === 0;
-  const full = !closed && (dailyRemaining <= 0 || openSlots.length === 0);
-  const limited = !closed && !full && (
+  const future = slots.filter(s => !s.blocked && scheduledTime({ date, time: s.time }) > now);
+  const allPast = slots.length > 0 && slots.every(s => scheduledTime({ date, time: s.time }) <= now);
+  const closed = wholeDayBlocked || date < today || ((baseClosed || generated.length === 0) && !hasSpecialOpening) || future.length === 0;
+  const full = !closed && (dailyRemaining <= 0 || future.every(s => s.booked >= s.capacity));
+  const unavailable = !closed && !full && openSlots.length === 0;
+  const limited = !closed && !full && !unavailable && (
     dailyRemaining <= Math.ceil(settings.daily_capacity / 2) ||
-    openSlots.some((slot) => slot.remaining <= Math.max(1, Math.floor(slot.capacity / 2)))
+    future.some(slot => !slot.available)
   );
 
   return {
@@ -118,7 +127,9 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
     closed,
     whole_day_blocked: wholeDayBlocked,
     full,
-    status: closed ? 'closed' : full ? 'full' : limited ? 'limited' : 'available',
+    status: closed ? 'closed' : full ? 'full' : unavailable ? 'unavailable' : limited ? 'limited' : 'available',
+    reason: wholeDayBlocked ? 'Blocked' : date < today || allPast ? 'Past time' : closed ? 'No open time' : full ? 'Capacity reached' : unavailable ? 'No fitting session' : null,
+    preparation_buffer_minutes: settings.preparation_buffer_minutes,
     daily_capacity: settings.daily_capacity,
     daily_booked: dailyBooked,
     daily_remaining: dailyRemaining,

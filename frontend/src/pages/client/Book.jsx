@@ -209,7 +209,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
               const dateStr = getDateStr(day);
               const info = monthDays[dateStr];
               const status = info?.status || "closed";
-              const disabled = dateStr < todayKey || status === "closed" || status === "full";
+              const disabled = dateStr < todayKey || status === "closed" || status === "full" || status === "unavailable";
               const isSel = selectedDate === dateStr;
               const statusClass = status === "full"
                 ? "bg-red-50 text-red-300"
@@ -225,7 +225,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
                   className={`min-h-[46px] sm:min-h-[52px] rounded-lg sm:rounded-xl flex flex-col items-center justify-center text-xs transition-all ${isSel ? "bg-gray-900 text-white font-semibold" : `${statusClass} ${disabled ? "cursor-not-allowed" : "cursor-pointer font-medium"}`}`}>
                   <span>{day}</span>
                   {!isSel && dotColor && <span className={`w-1.5 h-1.5 rounded-full mt-1 ${dotColor}`} />}
-                  {!isSel && status === "closed" && dateStr >= todayKey && <span className="hidden sm:block text-[9px] mt-0.5">Closed</span>}
+                  {!isSel && (status === "closed" || status === "unavailable") && dateStr >= todayKey && <span className="hidden sm:block text-[9px] mt-0.5">{info?.reason === "Past time" ? "Past" : status === "unavailable" ? "Unavailable" : "Closed"}</span>}
                 </button>
               );
             })}
@@ -236,7 +236,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
           {[{ color: "bg-emerald-400", label: "Available" }, { color: "bg-yellow-400", label: "Limited" }, { color: "bg-red-400", label: "Full" }].map(({ color, label }) => (
             <div key={label} className="flex items-center gap-1.5 text-xs text-gray-500"><span className={`w-2 h-2 rounded-full ${color}`} />{label}</div>
           ))}
-          <div className="flex items-center gap-1.5 text-xs text-gray-400"><span className="w-2 h-2 rounded-full bg-gray-200" />Closed / Past</div>
+          <div className="flex items-center gap-1.5 text-xs text-gray-400"><span className="w-2 h-2 rounded-full bg-gray-200" />Closed / Past / Unavailable</div>
         </div>
       </div>
 

@@ -216,18 +216,26 @@ export default function AdminSettings() {
             <InputField label="Daily Capacity" type="number" value={settings.daily_capacity}
               onChange={(v) => setSettings((s) => ({ ...s, daily_capacity: Math.max(1, parseInt(v) || 1) }))}
               hint="Maximum active bookings for one date." />
-            <InputField label="Slot Capacity" type="number" value={settings.slot_capacity}
-              onChange={(v) => setSettings((s) => ({ ...s, slot_capacity: Math.max(1, parseInt(v) || 1) }))}
-              hint="Maximum bookings at the same time." />
+            <InputField label="Slot Capacity" type="number" value={1} disabled
+              hint="One photography reservation per start time." />
             <InputField label="Slot Interval (minutes)" type="number" value={settings.slot_interval_minutes || 60}
-              onChange={(v) => setSettings((s) => ({ ...s, slot_interval_minutes: Math.max(15, parseInt(v) || 60) }))}
-              hint="15–240 minutes between generated start times." />
+              onChange={(v) => setSettings((s) => ({ ...s, slot_interval_minutes: Math.min(240, Math.max(5, parseInt(v) || 5)) }))}
+              hint="5-240 minutes between generated start times. Recommended: 5." />
           </div>
 
+          <div className="mb-5">
+            <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">Preparation Buffer</label>
+            <select className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm bg-white" value={settings.business_hours?._preparation_buffer_minutes ?? 5}
+              onChange={e => setSettings(s => ({ ...s, business_hours: { ...s.business_hours, _preparation_buffer_minutes: Number(e.target.value) } }))}>
+              {[0,5,10,15].map(n => <option key={n} value={n}>{n} minutes</option>)}
+            </select>
+            <p className="text-gray-400 text-xs mt-1">Extra time between reservations, not deducted from photography. Existing reservations keep their booked time.</p>
+          </div>
           <button onClick={() => saveSettings({
             business_hours: settings.business_hours,
+            preparation_buffer_minutes: settings.business_hours?._preparation_buffer_minutes ?? 5,
             daily_capacity: settings.daily_capacity,
-            slot_capacity: settings.slot_capacity,
+            slot_capacity: 1,
             slot_interval_minutes: settings.slot_interval_minutes || 60,
           })}
             className="bg-gray-900 hover:bg-gray-800 text-white font-semibold px-6 py-3 rounded-xl text-sm transition-colors">

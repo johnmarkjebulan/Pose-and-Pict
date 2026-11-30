@@ -2,7 +2,10 @@ const { Op } = require('sequelize');
 const { Appointment, Schedule, StudioSettings, Package } = require('../models');
 const { validDuration } = require('./schedulingPolicy');
 async function getPackageDuration(packageId, transaction) {
-  if (packageId == null) return null;
+  if (packageId == null) {
+    const minimum = await Package.min('duration', { where: { active: true, duration: { [Op.gt]: 0, [Op.lte]: 1440 } }, transaction });
+    return validDuration(minimum) ? Number(minimum) : null;
+  }
   if (typeof packageId !== 'string' || !/^[0-9a-f-]{36}$/i.test(packageId)) {
     const err = new Error('Invalid package ID.'); err.status = 400; throw err;
   }
@@ -103,6 +106,7 @@ async function getMonthAvailability(month, { transaction = null, packageId = nul
     days.push({
       date,
       status: availability.status,
+      reason: availability.reason,
       closed: availability.closed,
       full: availability.full,
       daily_capacity: availability.daily_capacity,
@@ -122,7 +126,7 @@ function assertSlotAvailable(availability, time) {
     throw err;
   }
   if (availability.closed) {
-    const err = new Error('The studio is closed on the selected date.');
+    const err = new Error(availability.reason || 'The studio is closed on the selected date.');
     err.status = 409;
     throw err;
   }

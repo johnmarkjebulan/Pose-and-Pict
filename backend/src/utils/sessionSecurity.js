@@ -1,6 +1,6 @@
 const { isValidDateKey } = require("./dateTime");
 
-const EARLY_MINUTES = 15;
+const EARLY_MINUTES = 5;
 const LATE_MINUTES = 15;
 
 function scheduledTime(appt) {
@@ -31,8 +31,8 @@ function arrivalError(appt, role, now = Date.now()) {
 
     const difference = (now - scheduled) / 60000;
 
-    if (difference < -EARLY_MINUTES) {
-        return "Check-in opens 15 minutes before the appointment.";
+    if (difference < -EARLY_MINUTES && role !== "admin") {
+        return "Check-in opens 5 minutes before the appointment.";
     }
 
     if (difference > LATE_MINUTES && role !== "admin") {

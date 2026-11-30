@@ -6,8 +6,10 @@ import { studioToday } from "../../utils/date";
 
 function slotStatus(slot) {
   if (slot.blocked) return { label: "Blocked", color: "text-red-600 bg-red-50 border-red-200" };
+  if (slot.reason === "Past time") return { label: "Past", color: "text-gray-500 bg-gray-50 border-gray-200" };
+  if (slot.reason && !["Slot capacity reached", "Daily capacity reached"].includes(slot.reason)) return { label: slot.reason, color: "text-gray-600 bg-gray-50 border-gray-200" };
   if (slot.remaining <= 0) return { label: "Full", color: "text-red-600 bg-red-50 border-red-200" };
-  if (slot.remaining <= Math.max(1, Math.floor(slot.capacity / 2))) {
+  if (slot.remaining < slot.capacity) {
     return { label: "Limited", color: "text-amber-700 bg-amber-50 border-amber-200" };
   }
   return { label: "Available", color: "text-emerald-700 bg-emerald-50 border-emerald-200" };
@@ -78,19 +80,19 @@ export default function AdminSchedules() {
   };
 
   const saveOverride = async () => {
-    const capacity = Number(newCapacity);
+    const capacity = 1;
     if (!newTime || !Number.isInteger(capacity) || capacity < 1) {
       toast("Enter a valid time and capacity.", "error");
       return;
     }
     try {
       if (editingId) {
-        await schedulesApi.update(editingId, { max_capacity: capacity, blocked: newBlocked });
+        await schedulesApi.update(editingId, { blocked: newBlocked });
         toast("Schedule override updated.", "success");
       } else {
         const existing = overrideByTime.get(newTime);
         if (existing) {
-          await schedulesApi.update(existing.id, { max_capacity: capacity, blocked: newBlocked });
+          await schedulesApi.update(existing.id, { blocked: newBlocked });
           toast("Existing override updated.", "success");
         } else {
           await schedulesApi.create({
@@ -170,7 +172,7 @@ export default function AdminSchedules() {
       <div className="mb-6 sm:mb-8">
         <h1 className="font-display text-2xl font-semibold text-gray-900">Booking Calendar</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Default slots come from Settings. Use overrides only for special dates, blocks, or capacity changes.
+          One reservation per start time. Availability uses the shortest active package; longer packages may need more time.
         </p>
       </div>
 
@@ -210,8 +212,8 @@ export default function AdminSchedules() {
               <label className="text-gray-500 text-xs block mb-1">Max Capacity</label>
               <input
                 type="number"
-                value={newCapacity}
-                onChange={(e) => setNewCapacity(Number(e.target.value) || 1)}
+                value={1}
+                disabled
                 min={1}
                 max={100}
                 className="w-full bg-white border border-gray-200 focus:border-gray-400 text-gray-900 px-3 py-2.5 rounded-lg text-sm outline-none"
@@ -252,7 +254,7 @@ export default function AdminSchedules() {
         <div className="p-4 border-b border-gray-200 bg-gray-50">
           <p className="text-gray-900 font-semibold text-sm">{formattedDate}</p>
           <p className="text-gray-500 text-xs mt-0.5">
-            {availability?.closed ? "Studio closed unless a special opening override exists." : `${slots.length} generated slot${slots.length !== 1 ? "s" : ""}`}
+            {availability?.closed ? (availability.reason || "Studio closed.") : `${slots.length} generated slot${slots.length !== 1 ? "s" : ""}`}
           </p>
         </div>
 

@@ -1,6 +1,8 @@
 import { useContentFade } from "../../utils/useContentFade";
 import PersonAvatar from "../../components/common/PersonAvatar";
 import { useState, useEffect } from "react";
+import AppointmentCountdown, { useScheduleClock } from "../../components/common/AppointmentCountdown";
+import { scheduleTiming } from "../../utils/appointmentTiming.mjs";
 import { appointmentsApi, availabilityApi } from "../../services/api.js";
 import StaffAssignment, { assignedStaffName, useStaffOptions } from "../../components/common/StaffAssignment";
 import { StatusBadge } from "../../components/common/StatusBadge";
@@ -28,6 +30,7 @@ function statusBorderColor(status) {
 
 export default function Appointments() {
   const { showToast } = useToast();
+  const now = useScheduleClock();
   const staffOptions = useStaffOptions();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -118,6 +121,7 @@ export default function Appointments() {
   function renderActions(appt) {
     if (!appt) return null;
     const s = appt.status;
+    const timing = scheduleTiming(appt, now, "admin");
     return (
       <div className="flex flex-col gap-2 mt-4">
         {s === "pending" && (
@@ -139,21 +143,24 @@ export default function Appointments() {
           </>
         )}
         {["confirmed", "rescheduled"].includes(s) && (
+          <>
+          <AppointmentCountdown appointment={appt} now={now} role="admin" />
           <button
             onClick={() => {
           if (window.confirm(
-            "Confirm that you verified the client's identity and physical presence."
+            timing.adminOverride ? "Approve early check-in? Confirm that you verified the client's identity and physical presence." : "Confirm that you verified the client's identity and physical presence."
           )) {
             doAction(appt.id, "waiting", {
               identity_verified: true
             });
           }
         }}
-            disabled={actionLoading}
+            disabled={actionLoading || !timing.canCheckIn}
             className="w-full py-2 rounded bg-cyan-600 text-white font-medium hover:bg-cyan-700 disabled:opacity-50"
           >
-            Check In
+            {timing.adminOverride ? "Early Check-in (Admin Override)" : "Check In"}
           </button>
+          </>
         )}
         {s === "cancellation_requested" && (
           <>

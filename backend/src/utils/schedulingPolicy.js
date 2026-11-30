@@ -8,14 +8,17 @@ function durationSlotError(date, time, duration, settings, occupying, schedules,
   const start = minutesFromTime(time), end = start + Number(duration);
   const timestamp = scheduledTime({ date, time });
   if (!Number.isFinite(timestamp) || timestamp <= now) return 'Past time';
-  if (end > 1440) return 'Outside studio hours';
+  if (end > 1440) return 'Crosses midnight';
   const hours = settings.business_hours?.[weekdayKey(date)];
   const interval = Number(settings.slot_interval_minutes || 60);
   const regular = hours && !hours.closed && isValidTime(hours.open) && isValidTime(hours.close) && start >= minutesFromTime(hours.open) && start < minutesFromTime(hours.close);
   const special = schedules.some(row => row.time === time && !row.blocked);
-  if (regular) {
+  if (!special) {
+    if (!regular) return 'Outside studio hours';
     if (end > minutesFromTime(hours.close)) return 'Exceeds closing time';
-  } else if (!special || Number(duration) > interval) return 'Outside studio hours';
+  }
+  const buffer = [0,5,10,15].includes(settings.preparation_buffer_minutes) ? settings.preparation_buffer_minutes : 5;
+  if (end + buffer > 1440) return 'Preparation crosses midnight';
   for (const row of schedules) {
     if (row.blocked && isValidTime(row.time)) {
       const blocked = minutesFromTime(row.time);
@@ -27,7 +30,9 @@ function durationSlotError(date, time, duration, settings, occupying, schedules,
     const d = row.package?.duration;
     if (!isValidTime(t) || !validDuration(d)) return 'Existing schedule requires review';
     const s = minutesFromTime(t);
-    if (overlaps(start, end, s, s + Number(d))) return 'Schedule conflict';
+    const existingEnd = s + Number(d);
+    if (overlaps(start, end, s, existingEnd)) return 'Schedule conflict';
+    if (overlaps(start, end + buffer, s, existingEnd + buffer)) return 'Preparation buffer';
   }
   return null;
 }

@@ -4,7 +4,7 @@ const { imageExtension } = require('../../utils/paymentProof');
 const { getCurrentQrPath, saveOfficialQr, getCloudOfficialQr } = require('../../utils/studioPaymentQr');
 const studioQrUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('qr');
 
-const { StudioSettings } = require('../../models');
+const { StudioSettings, sequelize } = require('../../models');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { isValidTime, minutesFromTime } = require('../../utils/dateTime');
 const { DEFAULT_HOURS } = require('../../utils/availability');
@@ -12,7 +12,7 @@ const { logActivity } = require('../../utils/activityLog');
 
 const FIELDS = [
   'studio_name', 'studio_address', 'studio_lat', 'studio_lng', 'studio_phone', 'studio_email',
-  'business_hours', 'daily_capacity', 'slot_capacity', 'slot_interval_minutes',
+  'business_hours', 'daily_capacity', 'slot_capacity', 'slot_interval_minutes', 'preparation_buffer_minutes',
   'cancellation_hours', 'reschedule_hours',
   'grace_period_minutes', 'qr_gcash_number', 'qr_paymaya_number',
 ];
@@ -31,9 +31,11 @@ function validate(data) {
       data[field] = value;
     }
   }
-  if (data.slot_interval_minutes !== undefined && (data.slot_interval_minutes < 15 || data.slot_interval_minutes > 240)) {
-    return 'Slot interval must be between 15 and 240 minutes';
+  if (data.slot_interval_minutes !== undefined && (data.slot_interval_minutes < 5 || data.slot_interval_minutes > 240)) {
+    return 'Slot interval must be between 5 and 240 minutes';
   }
+  if (data.slot_capacity !== undefined && data.slot_capacity !== 1) return 'Only one booking per start time is supported.';
+  if (data.preparation_buffer_minutes !== undefined && ![0,5,10,15].includes(data.preparation_buffer_minutes)) return 'Preparation buffer must be 0, 5, 10 or 15 minutes.';
   for (const field of ['cancellation_hours', 'reschedule_hours', 'grace_period_minutes']) {
     if (data[field] !== undefined) {
       const value = Number(data[field]);
@@ -139,8 +141,20 @@ router.patch('/', authenticate, requireAdmin, async (req, res, next) => {
     if (!Object.keys(data).length) return res.status(400).json({ error: 'No valid settings fields supplied' });
     const error = validate(data);
     if (error) return res.status(400).json({ error });
-    const settings = await getOrCreate();
-    await settings.update(data);
+    await getOrCreate();
+    const settings = await sequelize.transaction(async transaction => {
+      const current = await StudioSettings.findByPk(1, { transaction, lock: transaction.LOCK.UPDATE });
+      let prior = current.business_hours || {};
+      if (typeof prior === 'string') prior = JSON.parse(prior);
+      if (data.business_hours !== undefined || data.preparation_buffer_minutes !== undefined) {
+        const hours = { ...(data.business_hours || prior) };
+        hours._preparation_buffer_minutes = data.preparation_buffer_minutes ?? prior._preparation_buffer_minutes ?? 5;
+        data.business_hours = hours;
+      }
+      delete data.preparation_buffer_minutes;
+      await current.update(data, { transaction });
+      return current;
+    });
     await logActivity(
       req,
       'SETTINGS_UPDATE',

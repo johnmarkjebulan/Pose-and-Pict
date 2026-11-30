@@ -17,12 +17,16 @@ const appt = {
 const start = scheduledTime(appt);
 const minute = 60000;
 
-test("Rejects check-in more than 15 minutes early", () => {
-    assert.ok(arrivalError(appt, "staff", start - 16 * minute));
+test("Rejects check-in more than 5 minutes early", () => {
+    assert.ok(arrivalError(appt, "staff", start - 6 * minute));
 });
 
-test("Allows check-in exactly 15 minutes early", () => {
-    assert.equal(arrivalError(appt, "staff", start - 15 * minute), null);
+test("Allows check-in exactly 5 minutes early", () => {
+    assert.equal(arrivalError(appt, "staff", start - 5 * minute), null);
+});
+
+test("Admin can approve early arrival", () => {
+    assert.equal(arrivalError(appt, "admin", start - 30 * minute), null);
 });
 
 test("Allows scheduled check-in", () => {

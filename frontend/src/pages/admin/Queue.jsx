@@ -1,6 +1,8 @@
 import { useContentFade } from "../../utils/useContentFade";
 import PersonAvatar from "../../components/common/PersonAvatar";
 import { useEffect, useState } from "react";
+import AppointmentCountdown, { useScheduleClock } from "../../components/common/AppointmentCountdown";
+import { scheduleTiming } from "../../utils/appointmentTiming.mjs";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import { appointmentsApi } from "../../services/api";
@@ -13,21 +15,22 @@ const scheduled=a=>Date.parse(a.date+"T"+(String(a.time).length===5?a.time+":00"
 const arrival=a=>{const n=Date.parse(a.checked_in_at||"");return Number.isFinite(n)?n:Number.MAX_SAFE_INTEGER;};
 const queueNumber=a=>Number(a.queue_number)>0?Number(a.queue_number):Number.MAX_SAFE_INTEGER;
 const byQueue=(a,b)=>scheduled(a)-scheduled(b)||arrival(a)-arrival(b)||queueNumber(a)-queueNumber(b)||String(a.id).localeCompare(String(b.id));
-const eligibleNow=a=>Number.isFinite(scheduled(a))&&scheduled(a)<=Date.now()&&["verified","fully_paid"].includes(a.payment_status)&&Number(a.total_price)>0&&Math.round(Number(a.amount_paid||0)*100)>=Math.round(Number(a.total_price)*100);
+const eligibleNow=(a,now)=>Number.isFinite(scheduled(a))&&scheduled(a)<=now&&["verified","fully_paid"].includes(a.payment_status)&&Number(a.total_price)>0&&Math.round(Number(a.amount_paid||0)*100)>=Math.round(Number(a.total_price)*100);
 export default function AdminQueue(){
   const {user}=useAuth(),{toast}=useToast();const isAdmin=user?.role==="admin";
   const staffOptions=useStaffOptions(isAdmin);
+  const now=useScheduleClock();
   const [date,setDate]=useState(studioToday),[appointments,setAppointments]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState("");
   async function load(){try{const rows=await appointmentsApi.getAll();setAppointments(rows);setError("");}catch(e){setError(e.message||"Unable to load queue.");}}
   useEffect(()=>{load();const id=setInterval(()=>{if(!document.hidden)load();},10000);window.addEventListener("pose:session-changed",load);return()=>{clearInterval(id);window.removeEventListener("pose:session-changed",load);};},[]);
   const queueFade = useContentFade(date, 320);
   const confirmed=appointments.filter(a=>["confirmed","rescheduled"].includes(a.status)&&a.date===date).sort(bySchedule);
   const waiting=appointments.filter(a=>["waiting","checked_in"].includes(a.status)&&a.date===studioToday()).sort(byQueue);
-  const nextEligible=waiting.find(eligibleNow);
+  const nextEligible=waiting.find(a=>eligibleNow(a,now));
   const ongoing=appointments.filter(a=>a.status==="now_serving").sort(bySchedule);
   async function act(action,a){if(busy)return;
         if(action==="checkin" && !window.confirm(
-          "Confirm that you verified the client's identity and physical presence."
+          scheduleTiming(a,now,user?.role).adminOverride ? "Approve early check-in? Confirm that you verified the client's identity and physical presence." : "Confirm that you verified the client's identity and physical presence."
         )) return;
         setBusy(true);try{if(action==="checkin")await appointmentsApi.checkIn(a.id,"manual",true);else if(action==="start")await appointmentsApi.startSession(a.id,"manual");else await appointmentsApi.completeSession(a.id,"manual");toast(action==="checkin"?"Client added to queue.":action==="start"?"Session started.":"Session completed.","success");await load();window.dispatchEvent(new Event("pose:session-changed"));}catch(e){toast(e.message||"Unable to update session.","error");await load();}finally{setBusy(false);}}
   const sections=[{title:"Confirmed / Upcoming",rows:confirmed,empty:"No confirmed appointments on this date.",type:"checkin"},{title:"In Queue",rows:waiting,empty:"No clients waiting today.",type:"start"},{title:"Ongoing Session",rows:ongoing,empty:"No active session.",type:"complete"}];
@@ -35,8 +38,9 @@ export default function AdminQueue(){
     <BookingScanner onChanged={load}/>{error&&<p role="alert" className="text-sm text-red-600 mb-4">{error}</p>}
     <div ref={queueFade} className="grid grid-cols-1 xl:grid-cols-3 gap-4">{sections.map(section=><section key={section.type} className="bg-white border border-gray-200 rounded-2xl p-4 min-w-0"><header className="flex items-center justify-between gap-2 mb-3"><h2 className="font-semibold text-sm">{section.title}</h2><span className="text-xs rounded-full bg-gray-100 px-2 py-1">{section.rows.length}</span></header>{section.type==="checkin"&&<label className="block text-xs text-gray-500 mb-3">Appointment date<input type="date" value={date} onChange={e=>setDate(e.target.value||studioToday())} className="block w-full border rounded-lg p-2 mt-1"/></label>}{section.type!=="checkin"&&<p className="text-xs text-gray-500 mb-3">{section.type==="start"?"Today's checked-in clients":"Live sessions"}</p>}
     {!section.rows.length&&<p className="text-sm text-gray-500 py-6 text-center">{section.empty}</p>}{section.rows.map(a=><article key={a.id} className="pp-content-enter border border-gray-200 rounded-xl p-3 mb-3"><div className="font-semibold text-sm flex items-center gap-2"><PersonAvatar id={a.client?.id || a.client_id} name={a.client?.name}/>{a.client?.name||"Client"}</div><p className="text-xs text-gray-500 mt-1">{a.package?.name||"Photography session"}</p><p className="text-xs font-mono mt-1 break-all">{a.tracking_number}</p>
+      {section.type!=="complete"&&<AppointmentCountdown appointment={a} now={now} role={user?.role}/>}
       {section.type==="checkin"?<p className="text-xs mt-2">{a.date} · {a.time}</p>:section.type==="start"?<><p className="text-sm font-semibold mt-2">Queue #{a.queue_number??"—"}</p><p className="text-xs text-gray-500">Checked in: {notificationTime(a.checked_in_at)||"—"}</p></>:<><p className="text-xs text-gray-500 mt-2">Started: {notificationTime(a.service_start_at)||"—"}</p><div className="my-2"><SessionStatus appointment={a}/></div></>}
       {isAdmin&&section.type!=="complete"?<StaffAssignment appointment={a} options={staffOptions} onChanged={updated=>setAppointments(rows=>rows.map(row=>row.id===updated.id?updated:row))}/>:<p className="text-xs text-gray-500 mt-2">Assigned staff: {assignedStaffName(a)}{!isAdmin&&assignedTo(a,user?.id)?" (You)":""}</p>}
-      <button type="button" disabled={busy||(!isAdmin&&section.type!=="checkin"&&!assignedTo(a,user?.id))||(section.type==="checkin"&&(a.date!==studioToday()||!["verified","fully_paid"].includes(a.payment_status)))||(section.type==="start"&&(ongoing.length>0||nextEligible?.id!==a.id))} onClick={()=>act(section.type,a)} className="w-full mt-3 bg-gray-900 text-white rounded-lg py-2 text-xs font-semibold disabled:opacity-40">{section.type==="checkin"?"Check In":section.type==="start"?"Start Session":"Complete Session"}</button></article>)}
+      <button type="button" disabled={busy||(!isAdmin&&section.type!=="checkin"&&!assignedTo(a,user?.id))||(section.type==="checkin"&&!scheduleTiming(a,now,user?.role).canCheckIn)||(section.type==="start"&&(ongoing.length>0||nextEligible?.id!==a.id))} onClick={()=>act(section.type,a)} className="w-full mt-3 bg-gray-900 text-white rounded-lg py-2 text-xs font-semibold disabled:opacity-40">{section.type==="checkin"?(scheduleTiming(a,now,user?.role).adminOverride?"Early Check-in (Admin Override)":"Check In"):section.type==="start"?"Start Session":"Complete Session"}</button></article>)}
     </section>)}</div></div>;
 }

@@ -206,7 +206,7 @@ export default function ClientAppointments() {
               </div>
             </div>
 
-            {appt.date === studioToday() && <SessionStatus appointment={appt} />}
+            <SessionStatus appointment={appt} />
 
             {/* Check-in QR code */}
             {showQR && (

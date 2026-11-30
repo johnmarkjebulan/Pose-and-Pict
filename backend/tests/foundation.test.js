@@ -34,7 +34,7 @@ test('default availability respects hours, capacity and overrides', () => {
     ], [
       { time: '10:00', blocked: true, max_capacity: 2 },
       { time: '11:00', blocked: false, max_capacity: 1 },
-    ]);
+    ], { now: Date.parse('2026-09-14T08:00:00+08:00') });
   assert.equal(result.daily_booked, 3);
   assert.equal(result.slots.find((s) => s.time === '09:00').available, false);
   assert.equal(result.slots.find((s) => s.time === '10:00').blocked, true);
