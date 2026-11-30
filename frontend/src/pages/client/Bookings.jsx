@@ -112,7 +112,7 @@ function BookingCard({ appt, onPayment, rejected }) {
             View Details
           </Link>
           {["confirmed","rescheduled"].includes(appt.status) && scheduleTiming(appt).scheduled>Date.now() && <Link to={"/client/appointments?reschedule="+encodeURIComponent(appt.id)} className="flex-1 text-center border rounded-xl text-sm font-semibold py-2.5">Request Reschedule</Link>}
-          {payable && <button type="button" onClick={openPayment} className="flex-1 border border-amber-300 rounded-xl text-sm font-semibold py-2.5">{(rejected || appt.payment_status === "rejected") ? "Resubmit Payment Proof" : "Complete / Resubmit Payment"}</button>}
+          {payable && <button type="button" onClick={openPayment} className="flex-1 border border-amber-300 rounded-xl text-sm font-semibold py-2.5">{(rejected || appt.payment_status === "rejected") ? "Resubmit Payment Proof" : appt.payment_status === "partially_paid" ? "Complete Payment" : "Submit Payment Proof"}</button>}
           {isServiceComplete(appt) && (
             <Link to="/client/feedback"
               className="flex-1 text-center border border-gray-200 hover:border-gray-300 text-gray-600 hover:text-gray-900 font-semibold text-sm py-2.5 rounded-xl transition-colors">

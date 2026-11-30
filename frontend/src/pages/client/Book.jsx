@@ -30,7 +30,7 @@ function StepIndicator({ current, completed }) {
       const done = completed || i < current;
       const active = i === current && !completed;
       return <li key={label} aria-current={active ? "step" : undefined} className="flex flex-col items-center text-center gap-2 min-w-0">
-        <span className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-semibold ${active ? "bg-gray-900 text-white" : done ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500"}`}>{i + 1}</span>
+        <span className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-semibold ${active ? "bg-gray-900 text-white" : done ? "pp-book-step-done" : "bg-gray-100 text-gray-500"}`}>{done ? <><span aria-hidden="true">✓</span><span className="sr-only">Completed</span></> : i + 1}</span>
         <span className={`text-[10px] sm:text-xs font-medium ${active || done ? "text-gray-900" : "text-gray-400"}`}>{label}</span>
       </li>;
     })}
@@ -92,8 +92,8 @@ function PackageStep({ selected, onSelect }) {
             </div>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 mb-3">
-            <span>Up to {pkg.max_people} people</span>
-            {pkg.printed_photos > 0 && <span>{pkg.printed_photos} prints</span>}
+            <span>Up to {pkg.max_people} {Number(pkg.max_people) === 1 ? "person" : "people"}</span>
+            {pkg.printed_photos > 0 && <span>{pkg.printed_photos} {Number(pkg.printed_photos) === 1 ? "print" : "prints"}</span>}
           </div>
           {Array.isArray(pkg.services) && pkg.services.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -253,7 +253,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
             <h3 className="text-sm font-semibold text-gray-900">
               Times for {new Date(selectedDate + "T12:00:00").toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric" })}
             </h3>
-            {selectedAvailability && <span className="text-xs text-gray-400">{selectedAvailability.daily_limit_enabled === false ? "Availability by time" : `${selectedAvailability.daily_remaining} daily booking slot(s) left`}</span>}
+            {selectedAvailability && !loadingSlots && <div className="text-xs text-gray-500 space-y-1"><p>{selectedAvailability.slots.filter(slot => slot.available).length} available time slot(s)</p>{selectedAvailability.daily_limit_enabled !== false && <p>Daily capacity remaining: {selectedAvailability.daily_remaining}</p>}</div>}
           </div>
           {loadingSlots ? (
             <div className="text-sm text-gray-400 py-5">Loading time slots…</div>
@@ -268,7 +268,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
                     className={`min-h-[52px] px-3 py-2 rounded-xl border-2 text-sm text-center transition-all font-semibold ${isSel ? "border-gray-900 bg-gray-900 text-white" : slot.available ? "border-gray-200 bg-white hover:border-gray-400 text-gray-800" : "border-gray-100 bg-gray-50 text-gray-300 cursor-not-allowed"}`}>
                     <span className="block">{formatTime12(slot.time)}</span>
                     <span className={`block text-[10px] mt-0.5 ${isSel ? "text-white/70" : slot.available ? "text-gray-400" : "text-gray-300"}`}>
-                      {slot.blocked ? "Blocked" : slot.available ? `${slot.remaining} left` : (slot.reason || "Full")}
+                      {slot.blocked ? "Blocked" : slot.available ? "Available" : (slot.reason || "Full")}
                     </span>
                   </button>
                 );
@@ -294,7 +294,7 @@ function DetailsStep({ pkg, numPeople, setNumPeople, specialRequests, setSpecial
       </div>
       <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-sm">
         <div className="font-medium text-gray-900 mb-1">{pkg.name}</div>
-        <div className="text-gray-500">Up to {pkg.max_people} people · {pkg.duration} min</div>
+        <div className="text-gray-500">Up to {pkg.max_people} {Number(pkg.max_people) === 1 ? "person" : "people"} · {pkg.duration} min</div>
       </div>
       <div>
         <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">Number of People</label>
@@ -861,7 +861,7 @@ export default function BookingWizard() {
   const studioAddress = settings?.studio_address || "";
 
   return (
-    <div className="animate-fade-in pp-book-wizard">
+    <div ref={contentRef} className="animate-fade-in pp-book-wizard pp-book-scroll-target">
       <div className="mb-5">
         <h1 className="text-2xl font-semibold text-gray-900">New Booking</h1>
         <p className="text-gray-500 text-sm mt-1">
@@ -869,7 +869,7 @@ export default function BookingWizard() {
         </p>
       </div>
 
-      <div ref={contentRef} className="pp-book-shell scroll-mt-20 bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 card-shadow">
+      <div className="pp-book-shell bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 card-shadow">
         <StepIndicator current={step} completed={completed} />
         <div ref={stepFade} className="pp-book-step">
           {renderStep()}

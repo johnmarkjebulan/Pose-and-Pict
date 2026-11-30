@@ -343,3 +343,14 @@
   .pp-auth-page .auth-photo-panel,
   .pp-auth-page .auth-form-panel > div { animation: none !important; }
 }
+
+/* Final UI polish: scoped, display-only; retain the cinematic palette. */
+.pp-portal .pp-wrap-anywhere { overflow-wrap: anywhere; }
+.pp-portal .pp-book-step-done { background: #22312b; color: #d5e7dc; border: 1px solid #405d4e; }
+.pp-portal .pp-book-scroll-target { scroll-margin-top: 5rem; }
+.pp-portal .pp-mobile-payment-card { min-width: 0; }
+@media (max-width: 639px) {
+  .pp-portal .pp-dashboard-schedule-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 10px; row-gap: 5px; }
+  .pp-portal .pp-dashboard-schedule-time { grid-column: 1 / -1; }
+  .pp-portal .pp-dashboard-schedule-status { max-width: 8rem; text-align: right; }
+}
