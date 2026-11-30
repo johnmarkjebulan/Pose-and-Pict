@@ -29,6 +29,7 @@ const { canAdminTransition, canClientRequest } = require('../../utils/appointmen
 const { canAssignStaff, overlappingAssignment, RESERVED } = require('../../utils/staffAssignment');
 const { autoCompleteDueSessions } = require('../../services/appointmentLifecycle');
 const { PROCESSING, RELEASED, releaseError } = require('../../utils/photoReleasePolicy');
+const { workload, handoffError, startWorkloadError, releaseWorkloadError } = require('../../utils/operatorWorkload');
 
 async function generateTracking(transaction) {
   const year = Number(dateKeyInTimeZone().slice(0, 4));
@@ -84,7 +85,7 @@ async function logActivity(req, action, description, appointmentId) {
 const appointmentInclude = [
   { model: Package, as: 'package', attributes: ['id', 'name', 'duration', 'price', 'max_people'] },
   { model: User, as: 'client', attributes: ['id', 'name', 'email', 'mobile'] },
-  { model: PhotoWorkflow, as: 'photoWorkflow', attributes: ['appointment_id', 'assigned_staff_id', 'stage', 'released_at'],
+  { model: PhotoWorkflow, as: 'photoWorkflow', attributes: ['appointment_id', 'assigned_staff_id', 'stage', 'released_at', 'last_updated_by'],
     include: [{ model: User, as: 'photographer', attributes: ['id', 'name', 'is_active'] }] },
 ];
 
@@ -251,6 +252,48 @@ router.patch('/:id/assigned-staff', authenticate, requireAdmin, async (req, res,
 
 
 // POST /api/appointments/:id/session/start — explicit operator confirmation.
+// Shared operator workload helpers and routes are separate from staff assignment.
+// Workload uses only live sessions, pending processing, and today's future assignments.
+async function liveOperators(transaction) {
+ return Appointment.findAll({where:{status:'now_serving'},attributes:['id','checked_in_by'],transaction});
+}
+async function processingJobs(transaction,actor=null){
+ return PhotoWorkflow.findAll({where:{stage:PROCESSING,released_at:null,...(actor?{last_updated_by:actor}:{})},attributes:['appointment_id','last_updated_by'],include:[{model:Appointment,as:'appointment',required:true,attributes:['id'],where:{status:'completed'}}],transaction});
+}
+router.get('/operators/workload',authenticate,requireStaffOrAdmin,async(req,res,next)=>{
+ try{
+  const [users,active,processing,assigned]=await Promise.all([
+   User.findAll({where:{role:{[Op.in]:['admin','staff']},is_active:true},attributes:['id','name','role']}),
+   liveOperators(),processingJobs(),
+   PhotoWorkflow.findAll({attributes:['assigned_staff_id'],where:{assigned_staff_id:{[Op.ne]:null}},include:[{model:Appointment,as:'appointment',required:true,attributes:['id'],where:{date:dateKeyInTimeZone(),status:{[Op.in]:['confirmed','rescheduled','waiting','checked_in']}}}]})
+  ]);
+  res.set('Cache-Control','no-store');res.json({operators:workload(users,active,processing,assigned),unassigned:processing.filter(w=>!users.some(u=>u.id===w.last_updated_by)).length,pending:processing.length});
+ }catch(err){next(err);}
+});
+router.patch('/:id/photos/operator',authenticate,requireStaffOrAdmin,async(req,res,next)=>{
+ try{
+  const requested=req.body?.operator_id,expectedOwner=req.body?.expected_owner;
+  const valid=v=>v===null||(typeof v==='string'&&/^[0-9a-f-]{36}$/i.test(v));
+  if(!valid(requested)||!valid(expectedOwner)||req.body?.handoff_confirmed!==true)return res.status(400).json({error:'Confirm a valid processing assignment.'});
+  const result=await sequelize.transaction(async transaction=>{
+   await lockQueue(transaction);
+   const appointment=await Appointment.findByPk(req.params.id,{transaction,lock:transaction.LOCK.UPDATE});
+   if(!appointment){const e=new Error('Booking not found.');e.status=404;throw e;}
+   const workflow=await PhotoWorkflow.findByPk(appointment.id,{transaction,lock:transaction.LOCK.UPDATE});
+   const target=requested?await User.findByPk(requested,{transaction,lock:transaction.LOCK.UPDATE}):null;
+   const active=await liveOperators(transaction);
+   const error=handoffError({appointment,workflow,user:req.user,target,requested,active,expectedOwner});
+   if(error)throw conflict(error);
+   const changed=(workflow.last_updated_by||null)!==requested;
+   if(changed){await workflow.update({last_updated_by:requested},{transaction});}
+   return {appointment,changed,target};
+  });
+  if(result.changed)await logActivity(req,'PHOTO_PROCESSING_HANDOFF',result.appointment.tracking_number+': processing operator '+(result.target?.name||'unassigned'),result.appointment.id);
+  res.json({appointment:await Appointment.findByPk(result.appointment.id,{include:appointmentInclude})});
+ }catch(err){next(err);}
+});
+
+// Session start implementation.
 // Row lock prevents double-start from simultaneous Admin/Staff devices.
 async function recentCompleted(transaction) {
   return Appointment.findAll({where:{status:'completed',service_end_at:{[Op.gte]:new Date(Date.now()-15*60000)}},attributes:['id','status','service_end_at'],transaction,...(transaction?{lock:transaction.LOCK.UPDATE}:{})});
@@ -299,6 +342,8 @@ async function startSession(req, res, next) {
 
       const active = await Appointment.findOne({ where: { status: 'now_serving' }, transaction, lock: transaction.LOCK.UPDATE });
       if (active) throw conflict('Complete the current session before starting another.');
+      const workloadError=startWorkloadError(await processingJobs(transaction,req.user.id));
+      if(workloadError)throw conflict(workloadError);
       const waitingRows = await Appointment.findAll({ where: { date: appt.date, status: { [Op.in]: ['waiting','checked_in'] } }, transaction, lock: transaction.LOCK.UPDATE });
       const first = nextEligibleBooking(waitingRows);
       if (first && first.id !== appt.id) throw conflict('Start the next eligible client by appointment schedule and arrival order first.');
@@ -390,11 +435,14 @@ router.post('/:id/session/complete', authenticate, requireStaffOrAdmin, complete
 router.post('/:id/photos/release', authenticate, requireStaffOrAdmin, async (req,res,next)=>{
   try {
     const result=await sequelize.transaction(async transaction=>{
+      await lockQueue(transaction);
       const appt=await Appointment.findByPk(req.params.id,{transaction,lock:transaction.LOCK.UPDATE});
       if(!appt){const e=new Error('Booking not found.');e.status=404;throw e;}
       const workflow=await PhotoWorkflow.findByPk(appt.id,{transaction,lock:transaction.LOCK.UPDATE});
       const error=releaseError(appt,workflow,req.user,req.body?.received_confirmed);
       if(error)throw conflict(error);
+      const busyError=releaseWorkloadError(await liveOperators(transaction),req.user.id);
+      if(busyError)throw conflict(busyError);
       const at=new Date();
       await workflow.update({stage:RELEASED,released_at:at,last_updated_by:req.user.id},{transaction});
       return appt;

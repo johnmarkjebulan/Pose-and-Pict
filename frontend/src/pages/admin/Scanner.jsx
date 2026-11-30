@@ -1,4 +1,5 @@
 import PhotoRelease from "../../components/common/PhotoRelease";
+import {useOperatorWorkload} from "../../components/common/OperatorWorkload";
 import {displayStatus,isProcessing} from "../../utils/photoRelease.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useEffect, useRef, useState } from "react";
@@ -16,9 +17,13 @@ import SessionStatus from "../../components/common/SessionStatus";
 const READY = ["confirmed", "rescheduled", "waiting", "checked_in"];
 const PAID = ["verified", "fully_paid"];
 
-export default function BookingScanner({ onChanged, autoOpen = false }) {
+export default function BookingScanner({ onChanged, autoOpen = false, operatorState = null }) {
   const { user } = useAuth();
   const now = useScheduleClock();
+  const ownWorkload=useOperatorWorkload(!operatorState);
+  const operatorWorkload=operatorState||ownWorkload;
+  const currentOperator=operatorWorkload.operators.find(o=>o.id===user?.id);
+  const operatorBusy=operatorWorkload.known&&Boolean(currentOperator?.processing);
   const { toast } = useToast();
   const video = useRef(null);
   const canvas = useRef(null);
@@ -181,7 +186,7 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
 
   const canComplete = isOngoing && staffAllowed;
   const timing = scheduleTiming(booking, now, user?.role);
-  const timingAllowed = isOngoing ? canComplete : needsCheckin ? timing.canCheckIn : (timing.canStartTime || timing.canStartEarly) && staffAllowed && prep.known && !prep.ongoing && !prep.active;
+  const timingAllowed = isOngoing ? canComplete : needsCheckin ? timing.canCheckIn : (timing.canStartTime || timing.canStartEarly) && staffAllowed && !operatorBusy && prep.known && !prep.ongoing && !prep.active;
 
   return <div className="animate-fade-in mb-5">
     {!autoOpen && <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap"><div><h2 className="font-semibold text-sm text-gray-900">Booking QR Scanner</h2><p className="text-xs text-gray-500">Scan or look up a booking</p></div><div className="flex gap-2 flex-wrap">{expanded ? <button type="button" onClick={() => { reset(); setExpanded(false); }} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Close Scanner</button> : <><button type="button" onClick={startCamera} className="bg-gray-900 text-white rounded-lg px-4 py-2 text-xs font-semibold">Scan QR</button><button type="button" onClick={() => setExpanded(true)} className="border border-gray-200 rounded-lg px-4 py-2 text-xs">Manual Lookup</button></>}</div></div>}
@@ -227,8 +232,8 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
         {booking.service_start_at && <div className="col-span-2"><p className="text-xs text-gray-400 mb-1">Session Started</p><p className="font-semibold text-sm">{new Date(booking.service_start_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })}</p></div>}
       </div>
       <SessionStatus appointment={booking} showSchedule={false} />
-      <PhotoRelease appointment={booking} busy={working} onRelease={()=>changeSession("release")}/>
-      <AppointmentCountdown appointment={booking} now={now} role={user?.role} />
+      <PhotoRelease appointment={booking} busy={working||currentOperator?.status==="taking_pictures"} onRelease={()=>changeSession("release")}/>
+      <AppointmentCountdown appointment={booking} now={now} role={user?.role} />{timing.waiting&&operatorBusy&&<p className="text-xs text-amber-600">Finish or hand off your pending photo processing before starting photography. Open Queue Management to hand off.</p>}
       {timing.waiting&&<PreparationCountdown state={prep}/>}
       {!needsCheckin && (startEligible || isOngoing) && !staffAllowed && (
         <div className="bg-orange-50 border border-orange-200 text-orange-800 rounded-xl p-4 text-sm">
@@ -239,7 +244,7 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
         {booking.date !== today ? `This booking is scheduled for ${booking.date}. It cannot start today.` : !READY.includes(booking.status) ? "Only confirmed bookings can start a photo session." : "Admin must verify the full payment before the session can start."}
       </div>}
       {((startEligible && (needsCheckin || staffAllowed)) || canComplete) && <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
-        {timing.waiting&&user?.role==="admin"&&prep.known&&prep.active&&prep.token&&!prep.ongoing&&(timing.canStartTime||timing.canStartEarly)&&<button type="button" disabled={working} onClick={()=>changeSession("start",prep.token)} className="w-full border rounded-xl py-3 text-sm font-semibold">Preparation Complete (Admin Override)</button>}
+        {timing.waiting&&user?.role==="admin"&&!operatorBusy&&prep.known&&prep.active&&prep.token&&!prep.ongoing&&(timing.canStartTime||timing.canStartEarly)&&<button type="button" disabled={working} onClick={()=>changeSession("start",prep.token)} className="w-full border rounded-xl py-3 text-sm font-semibold">Preparation Complete (Admin Override)</button>}
         {confirming === "" ? <button type="button" onClick={()=>setConfirming(isOngoing ? "complete" : needsCheckin ? "checkin" : "start")} disabled={working || !timingAllowed} className="w-full bg-gray-900 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold text-sm disabled:opacity-50">{isOngoing ? "Complete Photo Session" : needsCheckin ? (timing.adminOverride ? "Early Check-in (Admin Override)" : "Approve & Check In") : (prep.active ? "Preparing Studio…" : timing.canStartEarly ? "Start Early (Admin)" : "Approve & Start Session")}</button> : <>
           <p className="text-sm font-medium">{confirming === "checkin" ? `Have you verified the identity and physical presence of ${booking.client?.name || "this client"}? Confirm to approve ${booking.tracking_number} for check-in.` : confirming === "start" ? `Approve and ${timing.canStartEarly ? "start early" : "start"} the photo session for ${booking.client?.name || 'this client'}? ${timing.canStartEarly ? "This may be outside regular operating hours. Confirm the studio and customer are physically ready. " : ""}The full session timer begins immediately if server checks pass.` : `Mark ${booking.tracking_number} as Session Completed?`}</p>
           <div className="flex gap-2"><button type="button" disabled={working || !timingAllowed} onClick={()=>changeSession(confirming)} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-3 py-3 text-sm font-semibold disabled:opacity-50">{working ? "Saving..." : confirming === "checkin" ? "Yes, Approve Check-In" : confirming === "start" ? "Yes, Start Session" : "Yes, Complete Session"}</button><button type="button" onClick={()=>setConfirming("")} className="px-5 border border-gray-200 rounded-xl text-sm font-semibold">Cancel</button></div>

@@ -166,6 +166,8 @@ export const availabilityApi = {
 };
 
 export const appointmentsApi = {
+  operatorWorkload: () => req('GET','/appointments/operators/workload'),
+  assignProcessingOperator: (id,operatorId,expectedOwner) => req('PATCH', `/appointments/${encodeURIComponent(id)}/photos/operator`,{operator_id:operatorId,expected_owner:expectedOwner,handoff_confirmed:true}).then(r=>normalizeAppointment(r.appointment)),
   getAll: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return req('GET', `/appointments${qs ? `?${qs}` : ''}`).then((r) => r.appointments.map(normalizeAppointment));
