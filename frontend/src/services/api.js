@@ -177,6 +177,7 @@ export const appointmentsApi = {
   preparation: () => req('GET', '/appointments/preparation/status').then(r => r.preparation),
   startSession: (id, method = 'qr', earlyStart = false, preparationToken = null) => req('POST', `/appointments/${encodeURIComponent(id)}/session/start`, { method, early_start: earlyStart === true, ...(preparationToken ? {preparation_override_token:preparationToken}: {}) }).then((r) => normalizeAppointment(r.appointment)),
   completeSession: (id, method = 'qr') => req('POST', `/appointments/${encodeURIComponent(id)}/session/complete`, { method }).then((r) => normalizeAppointment(r.appointment)),
+  releasePhotos: id => req('POST', `/appointments/${encodeURIComponent(id)}/photos/release`, {received_confirmed:true}).then(r=>normalizeAppointment(r.appointment)),
   scanHistory: (id) => req('GET', `/appointments/${encodeURIComponent(id)}/scan-history`).then((r) => r.scans || []),
   create: (data) => req('POST', '/appointments', data).then((r) => normalizeAppointment(r.appointment)),
   update: (id, data) => req('PATCH', `/appointments/${id}`, data).then((r) => normalizeAppointment(r.appointment)),

@@ -1,3 +1,5 @@
+import PhotoRelease from "../../components/common/PhotoRelease";
+import {isProcessing,displayStatus} from "../../utils/photoRelease.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import SessionStatus from "../../components/common/SessionStatus";
 import { useEffect, useState } from "react";
@@ -57,10 +59,10 @@ export default function ClientAppointments() {
 
   const active = appointments.filter(a =>
     ["pending", "confirmed", "cancellation_requested", "reschedule_requested",
-      "rescheduled", "checked_in", "waiting", "now_serving"].includes(a.status)
+      "rescheduled", "checked_in", "waiting", "now_serving"].includes(a.status)||isProcessing(a)
   );
   const past = appointments.filter(a =>
-    ["completed", "cancelled", "no_show"].includes(a.status)
+    ["completed", "cancelled", "no_show"].includes(a.status)&&!isProcessing(a)
   );
 
 
@@ -144,13 +146,13 @@ export default function ClientAppointments() {
               <p className="text-gray-400 text-xs mt-1">Booked on {new Date(appt.created_at).toLocaleDateString("en-PH", { month: "long", day: "numeric", year: "numeric" })}</p>
             </div>
             <div className="flex flex-col gap-2 items-end">
-              <StatusBadge status={appt.status} />
+              <StatusBadge status={displayStatus(appt)} />
               <StatusBadge status={appt.payment_status} />
             </div>
           </div>
         </div>
 
-        {appt.status === 'completed' && <p className="mx-4 mt-4 text-sm text-gray-500">Your session is complete. Thank you for visiting the studio!</p>}
+        <div className="mx-4"><PhotoRelease appointment={appt}/></div>{appt.status === 'completed'&&!appt.photo_stage && <p className="mx-4 mt-4 text-sm text-gray-500">Your session is complete. Thank you for visiting the studio!</p>}
         <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
           {/* Left column */}
           <div className="flex flex-col gap-5">

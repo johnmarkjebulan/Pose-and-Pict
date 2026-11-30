@@ -1,3 +1,5 @@
+import PhotoRelease from "../../components/common/PhotoRelease";
+import {isProcessing,isServiceComplete,displayStatus} from "../../utils/photoRelease.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import { createPortal } from "react-dom";
@@ -54,7 +56,7 @@ function BookingCard({ appt, onPayment, rejected }) {
             <p className="text-gray-900 font-semibold text-base leading-tight">{appt.package?.name || "Photography Session"}</p>
             <p className="tracking-number text-gray-400 text-xs mt-0.5">{appt.tracking_number}</p>
           </div>
-          <StatusBadge status={appt.status} />
+          <StatusBadge status={displayStatus(appt)} />
         </div>
 
         <div className="mb-3 empty:hidden"><SessionStatus appointment={appt} /></div>
@@ -99,7 +101,7 @@ function BookingCard({ appt, onPayment, rejected }) {
           {showQR && <div className="pp-content-enter py-4"><BookingConfirmation appointment={appt}/></div>}
         </div>}
         
-        {appt.status === "completed" && <p className="mb-4 text-sm text-gray-500">Your photo session is complete. Thank you for visiting!</p>}
+        <PhotoRelease appointment={appt}/>{isServiceComplete(appt)&&!appt.photo_stage&&<p className="mb-4 text-sm text-gray-500">Your photo session is complete. Thank you for visiting!</p>}
         {paymentError && <p role="alert" className="text-red-600 text-xs mb-3">{paymentError}</p>}
         {payOpen && payable && createPortal(<div className="pp-portal fixed inset-0 z-[70] bg-black/80 flex items-start justify-center p-4 overflow-auto" role="dialog" aria-modal="true" aria-label="Complete payment"><div className="bg-white rounded-2xl p-4 max-w-5xl w-full my-auto"><div className="flex justify-end mb-3"><button type="button" onClick={()=>setPayOpen(false)} className="border rounded-lg px-4 py-2">Close</button></div><PaymentStep appt={appt} settings={settings} onComplete={()=>{setPayOpen(false);onPayment();}}/></div></div>, document.body)}
         {/* Actions */}
@@ -110,7 +112,7 @@ function BookingCard({ appt, onPayment, rejected }) {
           </Link>
           {["confirmed","rescheduled"].includes(appt.status) && scheduleTiming(appt).scheduled>Date.now() && <Link to={"/client/appointments?reschedule="+encodeURIComponent(appt.id)} className="flex-1 text-center border rounded-xl text-sm font-semibold py-2.5">Request Reschedule</Link>}
           {payable && <button type="button" onClick={openPayment} className="flex-1 border border-amber-300 rounded-xl text-sm font-semibold py-2.5">{(rejected || appt.payment_status === "rejected") ? "Resubmit Payment Proof" : "Complete / Resubmit Payment"}</button>}
-          {appt.status === "completed" && (
+          {isServiceComplete(appt) && (
             <Link to="/client/feedback"
               className="flex-1 text-center border border-gray-200 hover:border-gray-300 text-gray-600 hover:text-gray-900 font-semibold text-sm py-2.5 rounded-xl transition-colors">
               Leave Review
@@ -190,9 +192,9 @@ export default function ClientBookings() {
   const filtered = (() => {
     switch (tab) {
       case "upcoming":
-        return [...appointments.filter(a => UPCOMING_STATUSES.includes(a.status))].sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? "")));
+        return [...appointments.filter(a => (UPCOMING_STATUSES.includes(a.status)||isProcessing(a)))].sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? "")));
       case "completed":
-        return appointments.filter(a => a.status === "completed");
+        return appointments.filter(a => isServiceComplete(a));
       case "cancelled":
         return appointments.filter(a => ["cancelled", "no_show"].includes(a.status));
       default:
@@ -201,8 +203,8 @@ export default function ClientBookings() {
   })();
 
   const counts = {
-    upcoming: appointments.filter(a => UPCOMING_STATUSES.includes(a.status)).length,
-    completed: appointments.filter(a => a.status === "completed").length,
+    upcoming: appointments.filter(a => (UPCOMING_STATUSES.includes(a.status)||isProcessing(a))).length,
+    completed: appointments.filter(a => isServiceComplete(a)).length,
     cancelled: appointments.filter(a => ["cancelled", "no_show"].includes(a.status)).length,
     all: appointments.length,
   };

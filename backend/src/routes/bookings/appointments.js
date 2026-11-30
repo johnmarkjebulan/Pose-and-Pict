@@ -28,6 +28,7 @@ const { getDateAvailability, assertSlotAvailable } = require('../../utils/availa
 const { canAdminTransition, canClientRequest } = require('../../utils/appointmentState');
 const { canAssignStaff, overlappingAssignment, RESERVED } = require('../../utils/staffAssignment');
 const { autoCompleteDueSessions } = require('../../services/appointmentLifecycle');
+const { PROCESSING, RELEASED, releaseError } = require('../../utils/photoReleasePolicy');
 
 async function generateTracking(transaction) {
   const year = Number(dateKeyInTimeZone().slice(0, 4));
@@ -83,7 +84,7 @@ async function logActivity(req, action, description, appointmentId) {
 const appointmentInclude = [
   { model: Package, as: 'package', attributes: ['id', 'name', 'duration', 'price', 'max_people'] },
   { model: User, as: 'client', attributes: ['id', 'name', 'email', 'mobile'] },
-  { model: PhotoWorkflow, as: 'photoWorkflow', attributes: ['appointment_id', 'assigned_staff_id'],
+  { model: PhotoWorkflow, as: 'photoWorkflow', attributes: ['appointment_id', 'assigned_staff_id', 'stage', 'released_at'],
     include: [{ model: User, as: 'photographer', attributes: ['id', 'name', 'is_active'] }] },
 ];
 
@@ -344,7 +345,7 @@ async function startSession(req, res, next) {
 router.post('/:id/session/start', authenticate, requireStaffOrAdmin, startSession);
 
 // POST /api/appointments/:id/session/complete — operator finishes early, if needed.
-router.post('/:id/session/complete', authenticate, requireStaffOrAdmin, async (req, res, next) => {
+async function completePhotography(req, res, next) {
   try {
     const result = await sequelize.transaction(async (transaction) => {
       await lockQueue(transaction);
@@ -369,15 +370,39 @@ router.post('/:id/session/complete', authenticate, requireStaffOrAdmin, async (r
         }
       }
 
+      const workflow = await PhotoWorkflow.findByPk(appt.id, { transaction, lock: transaction.LOCK.UPDATE });
+      const fields = { stage: PROCESSING, ready_at: null, released_at: null, last_updated_by: req.user.id };
+      if (workflow) await workflow.update(fields, { transaction });
+      else await PhotoWorkflow.create({ appointment_id: appt.id, ...fields }, { transaction });
       await appt.update({ status: 'completed', service_end_at: new Date() }, { transaction });
       await BookingScan.create({ appointment_id: appt.id, actor_id: req.user.id,
         method: req.body?.method === 'manual' ? 'manual' : 'qr', event: 'session_completed' }, { transaction });
       return appt;
     });
-    await notify(result.client_id, 'Session Completed', `Your photo session ${result.tracking_number} is complete. Thank you for choosing Pose and Pics!`, 'booking', result.id, 'appointment');
+    await notify(result.client_id, 'Preparing Your Photos', `Photography for ${result.tracking_number} is complete. Our team is preparing your selected photos.`, 'booking', result.id, 'appointment');
     await logActivity(req, 'SESSION_COMPLETED', `Completed photography session ${result.tracking_number}`, result.id);
     res.json({ appointment: await Appointment.findByPk(result.id, { include: appointmentInclude }) });
   } catch (err) { next(err); }
+}
+router.post('/:id/session/complete', authenticate, requireStaffOrAdmin, completePhotography);
+
+// Photo release is independent of studio scheduling and can only occur once.
+router.post('/:id/photos/release', authenticate, requireStaffOrAdmin, async (req,res,next)=>{
+  try {
+    const result=await sequelize.transaction(async transaction=>{
+      const appt=await Appointment.findByPk(req.params.id,{transaction,lock:transaction.LOCK.UPDATE});
+      if(!appt){const e=new Error('Booking not found.');e.status=404;throw e;}
+      const workflow=await PhotoWorkflow.findByPk(appt.id,{transaction,lock:transaction.LOCK.UPDATE});
+      const error=releaseError(appt,workflow,req.user,req.body?.received_confirmed);
+      if(error)throw conflict(error);
+      const at=new Date();
+      await workflow.update({stage:RELEASED,released_at:at,last_updated_by:req.user.id},{transaction});
+      return appt;
+    });
+    await notify(result.client_id,'Photos Released',`Your photos for ${result.tracking_number} have been released. Thank you for visiting!`,'booking',result.id,'appointment');
+    await logActivity(req,'PHOTOS_RELEASED',`Confirmed photo release for ${result.tracking_number}`,result.id);
+    res.json({appointment:await Appointment.findByPk(result.id,{include:appointmentInclude})});
+  }catch(err){next(err);}
 });
 
 // GET /api/appointments/:id
@@ -475,6 +500,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
   // Keep legacy admin buttons on the same guarded workflow.
   if (req.user.role === 'admin' && ['checked_in','waiting'].includes(req.body.status)) return checkIn(req,res,next);
   if (req.user.role === 'admin' && req.body.status === 'now_serving') return startSession(req,res,next);
+  if (req.user.role === 'admin' && req.body.status === 'completed') return completePhotography(req,res,next);
   try {
     const appt = await Appointment.findByPk(req.params.id);
     if (!appt) return res.status(404).json({ error: 'Appointment not found' });

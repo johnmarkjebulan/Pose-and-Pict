@@ -8,6 +8,7 @@ import AppointmentCountdown, { useScheduleClock } from "../../components/common/
 import { scheduleTiming } from "../../utils/appointmentTiming.mjs";
 import { appointmentsApi, availabilityApi } from "../../services/api.js";
 import StaffAssignment, { assignedStaffName, useStaffOptions } from "../../components/common/StaffAssignment";
+import {displayStatus} from "../../utils/photoRelease.mjs";
 import { StatusBadge } from "../../components/common/StatusBadge";
 import { useToast } from "../../contexts/ToastContext";
 
@@ -340,7 +341,7 @@ export default function Appointments() {
                       <StatusBadge status={appt.payment_status} />
                     </td>
                     <td className="px-3 py-3">
-                      <StatusBadge status={appt.status} />
+                      <StatusBadge status={displayStatus(appt)} />
                     </td>
                     <td className="px-3 py-3">
                       <button
@@ -445,7 +446,7 @@ export default function Appointments() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <StatusBadge status={selected.status} />
+                <StatusBadge status={displayStatus(selected)} />
                 <StatusBadge status={selected.payment_status} />
               </div>
             </div>

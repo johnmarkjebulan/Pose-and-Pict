@@ -12,6 +12,8 @@ export function StatusBadge({ status }) {
     cancellation_requested: "bg-orange-50 text-orange-700 border-orange-200",
     rescheduled: "bg-teal-50 text-teal-700 border-teal-200",
     checked_in: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    photo_processing: "bg-amber-50 text-amber-800 border-amber-200",
+    photos_released: "bg-emerald-50 text-emerald-700 border-emerald-200",
     // Payment statuses
     payment_required: "bg-red-50 text-red-600 border-red-200",
     payment_submitted: "bg-yellow-50 text-yellow-700 border-yellow-200",
@@ -28,6 +30,8 @@ export function StatusBadge({ status }) {
     waiting: "In Queue",
     now_serving: "Ongoing Session",
     completed: "Completed",
+    photo_processing: "Preparing Photos",
+    photos_released: "Photos Released",
     cancelled: "Cancelled",
     no_show: "No Show",
     reschedule_requested: "Reschedule Req.",

@@ -1,3 +1,5 @@
+import PhotoRelease from "../../components/common/PhotoRelease";
+import {displayStatus,isProcessing} from "../../utils/photoRelease.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useEffect, useRef, useState } from "react";
 import AppointmentCountdown, { useScheduleClock } from "../../components/common/AppointmentCountdown";
@@ -151,13 +153,13 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
     try {
       const updated = action === "checkin" ? await appointmentsApi.checkIn(booking.id, method, true) : action === "start"
         ? await appointmentsApi.startSession(booking.id, method, scheduleTiming(booking,Date.now(),user?.role).canStartEarly,preparationToken)
-        : await appointmentsApi.completeSession(booking.id, method);
+        : action === "release" ? await appointmentsApi.releasePhotos(booking.id) : await appointmentsApi.completeSession(booking.id, method);
       setBooking(updated);
       onChanged?.();
       window.dispatchEvent(new Event("pose:session-changed"));
       setConfirming("");
       setHistory(await appointmentsApi.scanHistory(updated.id).catch(() => []));
-      toast(action === "checkin" ? "Booking approved. Client added to the waiting queue." : action === "start" ? "Session approved and started. Countdown is now active." : "Photo session completed.", "success");
+      toast(action === "checkin" ? "Booking approved. Client added to the waiting queue." : action === "start" ? "Session approved and started. Countdown is now active." : action === "release" ? "Photos released." : "Photography completed. Preparing photos.", "success");
     } catch (err) {
       setError(err.message || "Unable to update this session.");
       const fresh = await appointmentsApi.find(booking.id).catch(() => null);
@@ -210,10 +212,10 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
 
     {booking && <div className="pp-content-enter space-y-4">
       <div className={`rounded-2xl border p-5 studio-lift ${isOngoing ? "bg-emerald-50 border-emerald-200" : booking.status === "completed" ? "bg-gray-50 border-gray-200" : "bg-amber-50 border-amber-200"}`}>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-2">{isOngoing ? "● Taking Pictures — photo session active" : booking.status === "completed" ? "✓ Session Completed" : "Booking Found — Verify Details"}</p>
+        <p className="text-xs font-semibold uppercase tracking-wider mb-2">{isOngoing ? "● Taking Pictures — photo session active" : booking.status === "completed" ? (isProcessing(booking)?"Photography Completed — Preparing Photos":"✓ Session Completed") : "Booking Found — Verify Details"}</p>
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h2 className="tracking-number text-xl sm:text-2xl font-bold">{booking.tracking_number}</h2>
-          <div className="flex items-center gap-2 flex-wrap"><StatusBadge status={booking.status} /><StatusBadge status={booking.payment_status} /></div>
+          <div className="flex items-center gap-2 flex-wrap"><StatusBadge status={displayStatus(booking)} /><StatusBadge status={booking.payment_status} /></div>
         </div>
         <p className="text-gray-600 text-sm mt-2">{booking.client?.name || "Client"} · {booking.package?.name || "Photography session"}</p>
       </div>
@@ -225,6 +227,7 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
         {booking.service_start_at && <div className="col-span-2"><p className="text-xs text-gray-400 mb-1">Session Started</p><p className="font-semibold text-sm">{new Date(booking.service_start_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })}</p></div>}
       </div>
       <SessionStatus appointment={booking} showSchedule={false} />
+      <PhotoRelease appointment={booking} busy={working} onRelease={()=>changeSession("release")}/>
       <AppointmentCountdown appointment={booking} now={now} role={user?.role} />
       {timing.waiting&&<PreparationCountdown state={prep}/>}
       {!needsCheckin && (startEligible || isOngoing) && !staffAllowed && (

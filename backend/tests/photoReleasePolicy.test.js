@@ -1,0 +1,10 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {PROCESSING,RELEASED,publicPhotoStage,releaseError,canReview}=require('../src/utils/photoReleasePolicy');
+const done={status:'completed'},pending={stage:PROCESSING},released={stage:RELEASED,released_at:new Date()},admin={role:'admin'},staff={role:'staff'};
+test('active photography cannot release photos',()=>assert.match(releaseError({status:'now_serving'},pending,admin,true),/Finish/));
+test('admin and authorized staff can release processing job',()=>{assert.equal(releaseError(done,pending,admin,true),null);assert.equal(releaseError(done,pending,staff,true),null);});
+test('client and missing receipt confirmation rejected',()=>{assert.ok(releaseError(done,pending,{role:'client'},true));assert.ok(releaseError(done,pending,admin,false));});
+test('duplicate and legacy releases rejected',()=>{assert.ok(releaseError(done,released,admin,true));assert.ok(releaseError(done,null,admin,true));assert.ok(releaseError(done,{stage:'awaiting_session'},admin,true));});
+test('public stage does not invent historical release',()=>{assert.equal(publicPhotoStage(done,null),null);assert.equal(publicPhotoStage(done,pending),PROCESSING);assert.equal(publicPhotoStage(done,released),RELEASED);assert.equal(publicPhotoStage(done,{stage:RELEASED}),null);});
+test('feedback waits for release while historical feedback remains eligible',()=>{assert.equal(canReview(done,pending),false);assert.equal(canReview(done,released),true);assert.equal(canReview(done,null),true);assert.equal(canReview({status:'waiting'},null),false);});
+test('client and staff UI agree on photo processing and release',async()=>{const p=await import('../../frontend/src/utils/photoRelease.mjs');assert.equal(p.isProcessing({...done,photo_stage:PROCESSING}),true);assert.equal(p.isProcessing({...done,photoWorkflow:pending}),true);assert.equal(p.isServiceComplete({...done,photo_stage:PROCESSING}),false);assert.equal(p.isServiceComplete({...done,photoWorkflow:released}),true);assert.equal(p.displayStatus({...done,photoWorkflow:released}),RELEASED);});

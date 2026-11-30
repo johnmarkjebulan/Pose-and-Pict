@@ -47,6 +47,8 @@ function withClientQR(appt, role) {
   const plain = typeof appt.toJSON === 'function' ? appt.toJSON() : { ...appt };
   if (role === 'client' && plain.client_id) {
     plain.qr_payload = makeBookingQR(plain);
+    const stage = require('./photoReleasePolicy').publicPhotoStage(plain, plain.photoWorkflow);
+    if (stage) { plain.photo_stage = stage; if (stage === 'photos_released') plain.photos_released_at = plain.photoWorkflow.released_at; }
     delete plain.photoWorkflow;
   }
   return plain;

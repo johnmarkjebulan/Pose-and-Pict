@@ -1,5 +1,6 @@
 const router = require('express').Router();
-const { Feedback, Appointment, User } = require('../../models');
+const { Feedback, Appointment, User, PhotoWorkflow } = require('../../models');
+const { canReview } = require('../../utils/photoReleasePolicy');
 const { authenticate, requireStaffOrAdmin } = require('../../middleware/auth');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { logActivity } = require('../../utils/activityLog');
@@ -35,7 +36,7 @@ router.post('/', authenticate, async (req, res, next) => {
       appt = await Appointment.findByPk(appointmentId);
       if (!appt) return res.status(404).json({ error: 'Appointment not found' });
       if (appt.client_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
-      if (appt.status !== 'completed') return res.status(409).json({ error: 'Select a completed appointment, or choose General Studio Feedback.' });
+      if (!canReview(appt, await PhotoWorkflow.findByPk(appt.id))) return res.status(409).json({ error: 'Wait until your photos are released, or choose General Studio Feedback.' });
       if (await Feedback.findOne({ where: { appointment_id: appointmentId } })) return res.status(409).json({ error: 'Feedback already submitted for this appointment' });
     }
     const data = { appointment_id: appointmentId, client_id: req.user.id };

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import {isServiceComplete} from "../../utils/photoRelease.mjs";
 import { appointmentsApi, feedbackApi } from "../../services/api";
 import { useToast } from "../../contexts/ToastContext";
 import { useAuth } from "../../contexts/AuthContext";
@@ -48,7 +49,7 @@ export default function ClientFeedback() {
     ]);
     const failures = [];
     if (appointmentResult.status === "fulfilled") {
-      setAppointments(appointmentResult.value.filter((a) => a.status === "completed"));
+      setAppointments(appointmentResult.value.filter(isServiceComplete));
     } else {
       failures.push(`Appointments: ${appointmentResult.reason?.message || "Unable to load"}`);
     }
