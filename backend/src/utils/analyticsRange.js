@@ -19,7 +19,7 @@ function summarize(range, appointments, payments) {
   const buckets = new Map();
   for (let t = dayDate(range.from).getTime(); t <= dayDate(range.to).getTime(); t += DAY) {
     const key = bucketKey(dayKey(new Date(t)));
-    if (!buckets.has(key)) buckets.set(key, { date: key, appointments: 0, revenue: 0 });
+    if (!buckets.has(key)) buckets.set(key, { date: key, appointments: 0, completed: 0, cancelled: 0, revenue: 0 });
   }
   const appts = appointments.filter(a => a.date >= range.from && a.date <= range.to);
   const verified = payments.filter(p => {
@@ -28,7 +28,10 @@ function summarize(range, appointments, payments) {
   });
   const packages = new Map();
   for (const a of appts) {
-    buckets.get(bucketKey(a.date)).appointments++;
+    const bucket=buckets.get(bucketKey(a.date));
+    bucket.appointments++;
+    if(a.status==='completed')bucket.completed++;
+    if(a.status==='cancelled')bucket.cancelled++;
     if (['cancelled', 'rejected', 'no_show'].includes(a.status)) continue;
     const id = a.package_id;
     if (!packages.has(id)) packages.set(id, { id, name: a.package?.name || 'Unknown package', bookings: 0 });

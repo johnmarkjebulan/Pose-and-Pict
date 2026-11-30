@@ -7,7 +7,7 @@ const assignable = ['confirmed', 'rescheduled', 'checked_in', 'waiting'];
 export const assignedStaffName = appointment => appointment.photoWorkflow?.photographer?.name || (appointment.photoWorkflow?.assigned_staff_id ? 'Unavailable operator' : 'Unassigned');
 export const assignedTo = (appointment, staffId) => Boolean(staffId && appointment.photoWorkflow?.assigned_staff_id === staffId);
 
-export function useStaffOptions(enabled = true) {
+export function useStaffOptions(enabled = true, refreshRef = null) {
   const [state, setState] = useState({ staff: [], loading: enabled, error: '' });
   useEffect(() => {
     if (!enabled) return;
@@ -15,10 +15,11 @@ export function useStaffOptions(enabled = true) {
     const load = () => Promise.all([usersApi.getAll('admin'),usersApi.getAll('staff')]).then(groups => {
       const staff=groups.flat();
       if (live) setState({ staff: staff.filter(s => s.is_active), loading: false, error: '' });
-    }).catch(e => { if (live) setState(old => ({ ...old, loading: false, error: e.message || 'Could not load operators.' })); });
-    load();
+      return true;
+    }).catch(e => { if (live) setState(old => ({ ...old, loading: false, error: e.message || 'Could not load operators.' })); return false; });
+    if(refreshRef)refreshRef.current=load;load();
     const interval = setInterval(() => { if (!document.hidden) load(); }, 30000);
-    return () => { live = false; clearInterval(interval); };
+    return () => { live = false; if(refreshRef)refreshRef.current=null; clearInterval(interval); };
   }, [enabled]);
   return state;
 }

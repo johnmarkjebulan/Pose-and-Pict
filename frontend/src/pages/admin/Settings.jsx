@@ -220,9 +220,10 @@ export default function AdminSettings() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
-            <InputField label="Daily Capacity" type="number" value={settings.daily_capacity}
+            <div className="space-y-2"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={settings.business_hours?._daily_limit_enabled !== false} onChange={e=>setSettings(s=>({...s,business_hours:{...s.business_hours,_daily_limit_enabled:e.target.checked}}))}/>Enable Daily Booking Limit</label>
+            <InputField label="Daily Capacity" type="number" value={settings.daily_capacity} disabled={settings.business_hours?._daily_limit_enabled === false}
               onChange={(v) => setSettings((s) => ({ ...s, daily_capacity: v }))}
-              hint="Maximum active bookings for one date." />
+              hint={settings.business_hours?._daily_limit_enabled === false ? "No fixed limit. Available time and duration rules still apply." : "Maximum counted bookings for one date, including completed sessions."} /></div>
             <InputField label="Slot Capacity" type="number" value={1} disabled
               hint="One photography reservation per start time." />
             <InputField label="Slot Interval (minutes)" type="number" value={settings.slot_interval_minutes ?? 60}
@@ -241,7 +242,8 @@ export default function AdminSettings() {
           <button onClick={() => saveSettings({
             business_hours: settings.business_hours,
             preparation_buffer_minutes: settings.business_hours?._preparation_buffer_minutes ?? 5,
-            daily_capacity: settings.daily_capacity,
+            daily_limit_enabled: settings.business_hours?._daily_limit_enabled !== false,
+            ...(settings.business_hours?._daily_limit_enabled !== false ? {daily_capacity:settings.daily_capacity} : {}),
             slot_capacity: 1,
             slot_interval_minutes: settings.slot_interval_minutes ?? 60,
           })}

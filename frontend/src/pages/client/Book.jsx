@@ -131,6 +131,8 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
   const [selectedAvailability, setSelectedAvailability] = useState(null);
   const [loadingCal, setLoadingCal] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  const [refreshVersion,setRefreshVersion]=useState(0);
+  const selectedTimeRef=useRef(selectedTime);selectedTimeRef.current=selectedTime;
 
   const year = currentMonth.getFullYear();
   const monthIndex = currentMonth.getMonth();
@@ -150,7 +152,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
       .catch(() => { if (active) setMonthDays({}); })
       .finally(() => { if (active) setLoadingCal(false); });
     return () => { active = false; };
-  }, [monthKey, packageId]);
+  }, [monthKey, packageId, refreshVersion]);
 
   useEffect(() => {
     if (!selectedDate) {
@@ -163,12 +165,12 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
       .then((result) => {
         if (!active) return;
         setSelectedAvailability(result);
-        if (selectedTime && !result.slots?.some(slot => slot.time === selectedTime && slot.available)) onSelectTime("");
+        if (selectedTimeRef.current && !result.slots?.some(slot => slot.time === selectedTimeRef.current && slot.available)) onSelectTime("");
       })
       .catch(() => { if (active) setSelectedAvailability(null); })
       .finally(() => { if (active) setLoadingSlots(false); });
     return () => { active = false; };
-  }, [selectedDate, packageId]);
+  }, [selectedDate, packageId, refreshVersion]);
 
   const isCurrentOrPastMonth = monthKey <= todayKey.slice(0, 7);
   const prevMonth = () => {
@@ -182,6 +184,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
       <div>
         <h2 className="text-lg font-semibold text-gray-900 mb-1">Select Date & Time</h2>
         <p className="text-gray-500 text-sm">Choose an available date and time for your studio session.</p>
+        <button type="button" disabled={loadingCal||loadingSlots} onClick={()=>setRefreshVersion(v=>v+1)} className="mt-2 border rounded-lg px-3 py-2 text-xs cursor-pointer disabled:opacity-50">{loadingCal||loadingSlots?"Refreshing…":"Refresh availability"}</button>
       </div>
 
       <div className="pp-book-schedule-grid">
@@ -249,7 +252,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
             <h3 className="text-sm font-semibold text-gray-900">
               Times for {new Date(selectedDate + "T12:00:00").toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric" })}
             </h3>
-            {selectedAvailability && <span className="text-xs text-gray-400">{selectedAvailability.daily_remaining} daily booking slot(s) left</span>}
+            {selectedAvailability && <span className="text-xs text-gray-400">{selectedAvailability.daily_limit_enabled === false ? "Availability by time" : `${selectedAvailability.daily_remaining} daily booking slot(s) left`}</span>}
           </div>
           {loadingSlots ? (
             <div className="text-sm text-gray-400 py-5">Loading time slots…</div>

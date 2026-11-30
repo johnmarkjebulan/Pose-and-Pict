@@ -4,7 +4,7 @@ import {isProcessing} from "../../utils/photoRelease.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import PersonAvatar from "../../components/common/PersonAvatar";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import AppointmentCountdown, { useScheduleClock } from "../../components/common/AppointmentCountdown";
 import { scheduleTiming } from "../../utils/appointmentTiming.mjs";
 import PreparationCountdown,{usePreparation} from "../../components/common/PreparationCountdown";
@@ -23,15 +23,19 @@ const byQueue=(a,b)=>scheduled(a)-scheduled(b)||arrival(a)-arrival(b)||queueNumb
 const eligibleNow=(a,now)=>Number.isFinite(scheduled(a))&&scheduled(a)<=now&&["verified","fully_paid"].includes(a.payment_status)&&Number(a.total_price)>0&&Math.round(Number(a.amount_paid||0)*100)>=Math.round(Number(a.total_price)*100);
 export default function AdminQueue(){
   const {user}=useAuth(),{toast}=useToast();const isAdmin=user?.role==="admin";
-  const staffOptions=useStaffOptions(isAdmin);
+  const staffRefresh=useRef(null),prepRefresh=useRef(null),workloadRefresh=useRef(null);
+  const staffOptions=useStaffOptions(isAdmin,staffRefresh);
   const now=useScheduleClock();
-  const prep=usePreparation(now);
-  const workload=useOperatorWorkload();
+  const prep=usePreparation(now,true,prepRefresh);
+  const workload=useOperatorWorkload(true,workloadRefresh);
   const currentOperator=workload.operators.find(o=>o.id===user?.id);
   const operatorBusy=workload.known&&Boolean(currentOperator?.processing);
   const [date,setDate]=useState(studioToday),[appointments,setAppointments]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState("");
-  async function load(){try{const rows=await appointmentsApi.getAll();setAppointments(rows);setError("");}catch(e){setError(e.message||"Unable to load queue.");}}
-  useEffect(()=>{load();const id=setInterval(()=>{if(!document.hidden)load();},10000);window.addEventListener("pose:session-changed",load);return()=>{clearInterval(id);window.removeEventListener("pose:session-changed",load);};},[]);
+  const [refreshing,setRefreshing]=useState(false),[lastUpdated,setLastUpdated]=useState(null);
+  const refreshingRef=useRef(false),loadSequence=useRef(0);
+  async function load(){const n=++loadSequence.current;try{const rows=await appointmentsApi.getAll();if(n===loadSequence.current){setAppointments(rows);setError("");}return true;}catch(e){if(n===loadSequence.current)setError(e.message||"Unable to load queue.");return false;}}
+  async function refreshAll(){if(refreshingRef.current)return;refreshingRef.current=true;setRefreshing(true);try{const results=await Promise.all([load(),...([prepRefresh,workloadRefresh,...(isAdmin?[staffRefresh]:[])].map(ref=>ref.current?ref.current():Promise.resolve(false)))]);if(results.every(Boolean)){setLastUpdated(new Date());toast("Queue refreshed.","success");}else toast("Some queue data could not be refreshed. Please retry.","error");}catch(e){toast(e.message||"Refresh failed. Please retry.","error");}finally{refreshingRef.current=false;setRefreshing(false);}}
+  useEffect(()=>{load();const id=setInterval(()=>{if(!document.hidden&&!refreshingRef.current)load();},10000);window.addEventListener("pose:session-changed",load);return()=>{loadSequence.current++;clearInterval(id);window.removeEventListener("pose:session-changed",load);};},[]);
   const queueFade = useContentFade(date, 320);
   const confirmed=appointments.filter(a=>["confirmed","rescheduled"].includes(a.status)&&a.date===date).sort(bySchedule);
   const waiting=appointments.filter(a=>["waiting","checked_in"].includes(a.status)&&a.date===studioToday()).sort(byQueue);
@@ -50,7 +54,7 @@ export default function AdminQueue(){
   async function release(a){if(busy)return;setBusy(true);try{await appointmentsApi.releasePhotos(a.id);toast("Photos released.","success");await load();window.dispatchEvent(new Event("pose:session-changed"));}catch(e){toast(e.message||"Unable to confirm release.","error");await load();}finally{setBusy(false);}}
   async function assignProcessing(a,id,expected){if(busy)return;setBusy(true);try{await appointmentsApi.assignProcessingOperator(a.id,id,expected);toast("Processing assignment updated.","success");await load();window.dispatchEvent(new Event("pose:session-changed"));}catch(e){toast(e.message||"Unable to hand off processing.","error");await load();window.dispatchEvent(new Event("pose:session-changed"));}finally{setBusy(false);}}
   const sections=[{title:"Confirmed / Upcoming",rows:confirmed,empty:"No confirmed appointments on this date.",type:"checkin"},{title:"In Queue",rows:waiting,empty:"No clients waiting today.",type:"start"},{title:"Ongoing Session",rows:ongoing,empty:"No active session.",type:"complete"}];
-  return <div className="animate-fade-in"><div className="flex flex-wrap items-center justify-between gap-4 mb-5"><div><h1 className="text-2xl font-semibold">Queue Management</h1><p className="text-sm text-gray-500 mt-1">Check in, start and complete photography sessions.</p></div><button onClick={load} className="border rounded-lg px-4 py-2 text-sm">Refresh</button></div>
+  return <div className="animate-fade-in"><div className="flex flex-wrap items-center justify-between gap-4 mb-5"><div><h1 className="text-2xl font-semibold">Queue Management</h1><p className="text-sm text-gray-500 mt-1">Check in, start and complete photography sessions.</p></div><div className="flex items-center gap-2 flex-wrap"><button type="button" onClick={refreshAll} disabled={refreshing} aria-busy={refreshing} className="relative z-10 pointer-events-auto cursor-pointer border rounded-lg px-4 py-2 text-sm disabled:opacity-50"><span className={refreshing?"inline-block animate-spin mr-2":"inline-block mr-2"} aria-hidden="true">↻</span>{refreshing?"Refreshing…":"Refresh"}</button>{lastUpdated&&<span className="text-xs text-gray-500" role="status">Last updated: {lastUpdated.toLocaleTimeString("en-PH",{timeZone:"Asia/Manila"})}</span>}</div></div>
     <BookingScanner onChanged={load} operatorState={workload}/><PreparationCountdown state={prep}/><OperatorWorkload state={workload} user={user}/>{operatorBusy&&<p className="text-xs text-amber-600 mb-3">Finish or hand off your pending photo processing before starting photography.</p>}{error&&<p role="alert" className="text-sm text-red-600 mb-4">{error}</p>}
     <div ref={queueFade} className="grid grid-cols-1 xl:grid-cols-3 gap-4">{sections.map(section=><section key={section.type} className="bg-white border border-gray-200 rounded-2xl p-4 min-w-0"><header className="flex items-center justify-between gap-2 mb-3"><h2 className="font-semibold text-sm">{section.title}</h2><span className="text-xs rounded-full bg-gray-100 px-2 py-1">{section.rows.length}</span></header>{section.type==="checkin"&&<label className="block text-xs text-gray-500 mb-3">Appointment date<input type="date" value={date} onChange={e=>setDate(e.target.value||studioToday())} className="block w-full border rounded-lg p-2 mt-1"/></label>}{section.type!=="checkin"&&<p className="text-xs text-gray-500 mb-3">{section.type==="start"?"Today's checked-in clients":"Live sessions"}</p>}
     {!section.rows.length&&<p className="text-sm text-gray-500 py-6 text-center">{section.empty}</p>}{section.rows.map(a=><article key={a.id} className="pp-content-enter border border-gray-200 rounded-xl p-3 mb-3"><div className="font-semibold text-sm flex items-center gap-2"><PersonAvatar id={a.client?.id || a.client_id} name={a.client?.name}/>{a.client?.name||"Client"}</div><p className="text-xs text-gray-500 mt-1">{a.package?.name||"Photography session"}</p><p className="text-xs font-mono mt-1 break-all">{a.tracking_number}</p>

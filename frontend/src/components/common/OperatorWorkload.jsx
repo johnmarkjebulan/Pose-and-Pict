@@ -2,9 +2,9 @@ import {useEffect,useState} from 'react';
 import {appointmentsApi} from '../../services/api';
 import PersonAvatar from './PersonAvatar';
 const label={taking_pictures:'Taking Pictures',preparing_photos:'Preparing Photos',no_active_task:'No active task'};
-export function useOperatorWorkload(enabled=true){
+export function useOperatorWorkload(enabled=true,refreshRef=null){
  const [state,setState]=useState({operators:[],pending:0,unassigned:0,known:false,error:''});
- useEffect(()=>{if(!enabled)return;let alive=true;let seq=0;const load=async()=>{const n=++seq;try{const r=await appointmentsApi.operatorWorkload();if(alive&&n===seq)setState({...r,known:true,error:''});}catch(e){if(alive&&n===seq)setState(old=>({...old,known:false,error:e.message||'Unable to load operator workload.'}));}};load();const id=setInterval(()=>{if(!document.hidden)load();},10000);window.addEventListener('pose:session-changed',load);return()=>{alive=false;clearInterval(id);window.removeEventListener('pose:session-changed',load);};},[enabled]);return state;
+ useEffect(()=>{if(!enabled)return;let alive=true;let seq=0;const load=async()=>{const n=++seq;try{const r=await appointmentsApi.operatorWorkload();if(alive&&n===seq)setState({...r,known:true,error:''});return true;}catch(e){if(alive&&n===seq)setState(old=>({...old,known:false,error:e.message||'Unable to load operator workload.'}));return false;}};if(refreshRef)refreshRef.current=load;load();const id=setInterval(()=>{if(!document.hidden)load();},10000);window.addEventListener('pose:session-changed',load);return()=>{alive=false;if(refreshRef)refreshRef.current=null;clearInterval(id);window.removeEventListener('pose:session-changed',load);};},[enabled]);return state;
 }
 export default function OperatorWorkload({state,user}){
  const free=state.operators.filter(o=>o.status==='no_active_task'),recommended=free.find(o=>o.role==='staff')||free.find(o=>o.role==='admin');

@@ -12,7 +12,7 @@ const { logActivity } = require('../../utils/activityLog');
 
 const FIELDS = [
   'studio_name', 'studio_address', 'studio_lat', 'studio_lng', 'studio_phone', 'studio_email',
-  'business_hours', 'daily_capacity', 'slot_capacity', 'slot_interval_minutes', 'preparation_buffer_minutes',
+  'business_hours', 'daily_capacity', 'daily_limit_enabled', 'slot_capacity', 'slot_interval_minutes', 'preparation_buffer_minutes',
   'cancellation_hours', 'reschedule_hours',
   'grace_period_minutes', 'qr_gcash_number', 'qr_paymaya_number',
 ];
@@ -24,6 +24,7 @@ function pick(body) {
 }
 
 function validate(data) {
+  if (data.daily_limit_enabled !== undefined && typeof data.daily_limit_enabled !== 'boolean') return 'Daily limit must be a boolean.';
   for (const field of ['daily_capacity', 'slot_capacity', 'slot_interval_minutes']) {
     if (data[field] !== undefined) {
       const value = Number(data[field]);
@@ -146,12 +147,14 @@ router.patch('/', authenticate, requireAdmin, async (req, res, next) => {
       const current = await StudioSettings.findByPk(1, { transaction, lock: transaction.LOCK.UPDATE });
       let prior = current.business_hours || {};
       if (typeof prior === 'string') prior = JSON.parse(prior);
-      if (data.business_hours !== undefined || data.preparation_buffer_minutes !== undefined) {
+      if (data.business_hours !== undefined || data.preparation_buffer_minutes !== undefined || data.daily_limit_enabled !== undefined) {
         const hours = { ...(data.business_hours || prior) };
         hours._preparation_buffer_minutes = data.preparation_buffer_minutes ?? prior._preparation_buffer_minutes ?? 5;
+        hours._daily_limit_enabled = data.daily_limit_enabled ?? (prior._daily_limit_enabled !== false);
         data.business_hours = hours;
       }
       delete data.preparation_buffer_minutes;
+      delete data.daily_limit_enabled;
       await current.update(data, { transaction });
       return current;
     });

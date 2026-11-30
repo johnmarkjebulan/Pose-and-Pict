@@ -18,6 +18,10 @@ function StatCard({ label, value, sub }) {
 function Panel({ title, sub, children }) {
   return <section className="bg-white rounded-2xl border border-gray-200 card-shadow p-4 sm:p-6 min-w-0"><h2 className="font-semibold text-gray-900 text-sm">{title}</h2><p className="text-gray-500 text-xs mt-1 mb-5">{sub}</p>{children}</section>;
 }
+function CountChart({data,field,name,color}) {
+  if(!data.some(row=>typeof row[field]==="number"))return <p className="text-sm text-gray-500">Metric unavailable. Refresh after the backend update.</p>;
+  return <ResponsiveContainer width="100%" height={240}><BarChart data={data}><CartesianGrid strokeDasharray="3 3" stroke="#3c3334"/><XAxis dataKey="date" tick={tick} tickFormatter={dateLabel} minTickGap={20}/><YAxis tick={tick} allowDecimals={false} width={42}/><Tooltip contentStyle={tooltipStyle} labelFormatter={dateLabel} formatter={v=>[v,name]}/><Bar dataKey={field} name={name} fill={color} radius={[4,4,0,0]}/></BarChart></ResponsiveContainer>;
+}
 export default function AdminAnalytics() {
   const location=useLocation();
   const [showExport,setShowExport]=useState(()=>new URLSearchParams(window.location.search).has("export"));
@@ -48,6 +52,7 @@ export default function AdminAnalytics() {
       <button type="submit" className="px-6 py-2.5 bg-gray-900 hover:bg-gray-800 text-white rounded-xl text-sm font-semibold">Apply Filter</button>
       {validation && <p role="alert" className="w-full text-red-600 text-xs">{validation}</p>}
     </form>
+    <button type="button" onClick={()=>setApplied({...applied})} disabled={loading} className="border rounded-xl px-4 py-2 text-sm font-semibold mr-2 cursor-pointer disabled:opacity-50">{loading?"Refreshing…":"Refresh"}</button>
     <button type="button" onClick={()=>setShowExport(v=>!v)} className="border rounded-xl px-4 py-2 text-sm font-semibold">{showExport?"Hide report export":"Export Report"}</button>
     {showExport && <div className="pp-content-enter"><Reports key={`${applied.from}:${applied.to}`} initialRange={applied} /></div>}
     {loading && <p role="status" className="text-center text-gray-400 py-16 text-sm">Loading analytics…</p>}
@@ -64,6 +69,9 @@ export default function AdminAnalytics() {
           <ResponsiveContainer width="100%" height={240}><BarChart data={data.daily}><CartesianGrid strokeDasharray="3 3" stroke="#3c3334"/><XAxis dataKey="date" tick={tick} tickFormatter={dateLabel} minTickGap={20}/><YAxis tick={tick} tickFormatter={v => `₱${Number(v).toLocaleString("en-PH")}`} width={80}/><Tooltip contentStyle={tooltipStyle} labelFormatter={dateLabel} formatter={v => [peso(v), "Verified revenue"]}/><Bar dataKey="revenue" fill={ACCENT} radius={[4,4,0,0]}/></BarChart></ResponsiveContainer>
         </Panel>
       </div>
+      <Panel title="Total Appointments" sub="Scheduled appointments by date, all statuses"><CountChart data={data.daily} field="appointments" name="Appointments" color={ACCENT}/></Panel>
+      <Panel title="Completed Appointments" sub="Completed photography sessions by appointment date"><CountChart data={data.daily} field="completed" name="Completed" color="#83b69a"/></Panel>
+      <Panel title="Cancelled Appointments" sub="Cancelled bookings by appointment date"><CountChart data={data.daily} field="cancelled" name="Cancelled" color="#c58e86"/></Panel>
       <Panel title="Package Performance" sub="Bookings excluding cancelled, rejected and no-show appointments">
         {data.packageData.length ? <div className="space-y-4">{data.packageData.map(p => <div key={p.id}><div className="flex justify-between gap-3 text-sm mb-2"><span className="text-gray-700 break-words">{p.name}</span><span className="text-gray-900 font-semibold shrink-0">{p.bookings}</span></div><div className="h-2 bg-gray-100 rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ background: ACCENT, width: `${p.bookings / data.packageData[0].bookings * 100}%` }}/></div></div>)}</div> : <p className="text-gray-400 text-sm py-8 text-center">No package bookings within the selected dates.</p>}
       </Panel>

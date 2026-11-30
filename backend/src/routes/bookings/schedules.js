@@ -4,7 +4,7 @@ const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { Op } = require('sequelize');
 const { isValidDateKey, isValidTime } = require('../../utils/dateTime');
 const { logActivity } = require('../../utils/activityLog');
-const { WHOLE_DAY, OCCUPYING_STATUSES } = require('../../utils/availabilityCore');
+const { WHOLE_DAY, REMOVED_PREFIX, removedTime, OCCUPYING_STATUSES } = require('../../utils/availabilityCore');
 
 // Same singleton lock as booking creation and rescheduling. Preserve slot overrides.
 router.put('/whole-day', authenticate, requireAdmin, async (req,res,next) => {
@@ -23,6 +23,26 @@ router.put('/whole-day', authenticate, requireAdmin, async (req,res,next) => {
     await logActivity(req, blocked?'DAY_BLOCK':'DAY_UNBLOCK', `${date} ${blocked?'blocked':'reopened'}`, 'schedule', null);
     res.json({success:true});
   } catch(err){next(err);}
+});
+
+// Same singleton lock as booking creation; delete only the start, not the interval.
+router.put('/slot-visibility', authenticate, requireAdmin, async (req,res,next) => {
+  try {
+    const {date,time,removed}=req.body;
+    if(!isValidDateKey(date)||!isValidTime(time)||typeof removed!=='boolean')return res.status(400).json({error:'Valid date, time and removed flag required.'});
+    await sequelize.transaction(async transaction=>{
+      const lock=await StudioSettings.findByPk(1,{transaction,lock:transaction.LOCK.UPDATE});
+      if(!lock){const e=new Error('Initialize studio settings first.');e.status=503;throw e;}
+      const where={date,time:REMOVED_PREFIX+time};
+      if(removed){
+        const count=await Appointment.count({where:{date,time,status:{[Op.in]:OCCUPYING_STATUSES}},transaction});
+        if(count){const e=new Error('This start time has an existing booking. Resolve it before removing the slot.');e.status=409;throw e;}
+        await Schedule.findOrCreate({where,defaults:{blocked:true,max_capacity:1},transaction});
+      }else await Schedule.destroy({where,transaction});
+    });
+    await logActivity(req,removed?'SLOT_REMOVE':'SLOT_RESTORE',date+' '+time,'schedule',null);
+    res.json({success:true});
+  }catch(err){next(err);}
 });
 
 const ACTIVE_BOOKING_STATUSES = { [Op.notIn]: ['cancelled', 'rejected', 'no_show'] };
@@ -63,6 +83,7 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
     const schedule = await Schedule.findByPk(req.params.id);
     if (!schedule) return res.status(404).json({ error: 'Schedule override not found' });
     if (schedule.time === WHOLE_DAY) return res.status(400).json({error:'Use the whole-day control.'});
+    if (removedTime(schedule.time)) return res.status(400).json({error:'Use the slot visibility control.'});
     const updates = {};
     if (req.body.max_capacity !== undefined) {
       const value = Number(req.body.max_capacity);
@@ -84,6 +105,7 @@ router.delete('/:id', authenticate, requireAdmin, async (req, res, next) => {
     const schedule = await Schedule.findByPk(req.params.id);
     if (!schedule) return res.status(404).json({ error: 'Schedule override not found' });
     if (schedule.time === WHOLE_DAY) return res.status(400).json({error:'Use the whole-day control.'});
+    if (removedTime(schedule.time)) return res.status(400).json({error:'Use the slot visibility control.'});
     const description = `${schedule.date} ${schedule.time} override removed`;
     await schedule.destroy();
     await logActivity(req, 'SCHEDULE_OVERRIDE_DELETE', description, 'schedule', req.params.id);

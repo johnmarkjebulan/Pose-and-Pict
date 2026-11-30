@@ -3,7 +3,7 @@ import { slotStatus } from "../../utils/scheduleStatus.mjs";
 import {parseTypedTime} from "../../utils/smartInputs.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useToast } from "../../contexts/ToastContext";
 import { availabilityApi, schedulesApi } from "../../services/api";
 import { studioToday } from "../../utils/date";
@@ -16,6 +16,9 @@ export default function AdminSchedules() {
   const [overrides, setOverrides] = useState([]);
   const [daySaving,setDaySaving]=useState(false);
   const [loading, setLoading] = useState(true);
+  const [slotSaving,setSlotSaving]=useState(false);
+  const [lastUpdated,setLastUpdated]=useState(null);
+  const loadSequence=useRef(0);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [newTime, setNewTime] = useState("09:00");
@@ -27,26 +30,32 @@ export default function AdminSchedules() {
     [overrides]
   );
 
-  const loadSchedules = async () => {
+  const loadSchedules = async (manual=false) => {
+    const seq=++loadSequence.current;
     setLoading(true);
     try {
       const [availabilityData, overrideData] = await Promise.all([
         availabilityApi.getDate(selectedDate),
         schedulesApi.getAll(selectedDate),
       ]);
+      if(seq!==loadSequence.current)return;
       setAvailability(availabilityData);
       setOverrides(overrideData || []);
+      setLastUpdated(new Date());
+      if(manual)toast("Schedules refreshed.","success");
     } catch (err) {
+      if(seq!==loadSequence.current)return;
       toast(err.message || "Failed to load studio availability.", "error");
       setAvailability(null);
       setOverrides([]);
     } finally {
-      setLoading(false);
+      if(seq===loadSequence.current)setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadSchedules();
+    setLastUpdated(null);loadSchedules();
+    return ()=>{loadSequence.current++;};
   }, [selectedDate]);
 
   async function reopenDay(){
@@ -152,6 +161,12 @@ export default function AdminSchedules() {
     }
   };
 
+  const changeVisibility=async(time,removed)=>{
+    if(slotSaving||loading||availability?.date!==selectedDate)return;
+    if(!window.confirm((removed?'Remove':'Restore')+' '+formatTime12(time)+' for '+selectedDate+'? Existing bookings will not be deleted.'))return;
+    setSlotSaving(true);try{await schedulesApi.setSlotVisibility(selectedDate,time,removed);await loadSchedules();toast(removed?'Time removed.':'Time restored.','success');}catch(e){toast(e.message||'Unable to change time slot.','error');}finally{setSlotSaving(false);}
+  };
+  const removedSlots=overrides.filter(s=>s.time.startsWith('DEL:')).map(s=>s.time.slice(4)).sort();
   const formattedDate = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-PH", {
     weekday: "long",
     month: "long",
@@ -167,7 +182,7 @@ export default function AdminSchedules() {
       <div className="mb-6 sm:mb-8">
         <h1 className="font-display text-2xl font-semibold text-gray-900">Booking Calendar</h1>
         <p className="text-gray-500 text-sm mt-1">
-          One reservation per start time. Availability uses the shortest active package; longer packages may need more time. Completed bookings still count toward the daily capacity.
+          One reservation per start time. Availability uses the shortest active package; longer packages may need more time. Completed bookings still count toward the daily capacity when enabled.
         </p>
       </div>
 
@@ -175,7 +190,7 @@ export default function AdminSchedules() {
         <input
           type="date"
           value={selectedDate}
-          disabled={daySaving}
+          disabled={daySaving||slotSaving}
           onChange={(e) => { setSelectedDate(e.target.value); resetForm(); }}
           className="w-full sm:w-auto bg-white border border-gray-200 focus:border-gray-400 text-gray-900 px-4 py-2.5 rounded-xl text-sm outline-none"
         />
@@ -185,6 +200,7 @@ export default function AdminSchedules() {
         >
           {showForm && !editingId ? "Close Override Form" : "+ Add Special Override"}
         </button>
+        <button type="button" disabled={loading||slotSaving||daySaving} onClick={()=>loadSchedules(true)} className="border rounded-xl px-4 py-2.5 text-sm font-semibold cursor-pointer disabled:opacity-50">{loading?"Refreshing…":"Refresh"}</button>
         {availability?.whole_day_blocked && <button type="button" disabled={loading||daySaving||availability.date!==selectedDate} onClick={reopenDay} className="border rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50">{daySaving?"Saving…":"Reopen date"}</button>}
       </div>
 
@@ -231,7 +247,7 @@ export default function AdminSchedules() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
           <div className="bg-white border border-gray-200 rounded-xl p-4">
             <p className="text-xs text-gray-500">Daily Capacity</p>
-            <p className="text-xl font-semibold text-gray-900 mt-1">{availability.daily_capacity}</p>
+            <p className="text-xl font-semibold text-gray-900 mt-1">{availability.daily_limit_enabled === false ? "No fixed limit" : availability.daily_capacity}</p>
           </div>
           <div className="bg-white border border-gray-200 rounded-xl p-4">
             <p className="text-xs text-gray-500">Bookings Counted</p>
@@ -239,11 +255,13 @@ export default function AdminSchedules() {
           </div>
           <div className="bg-white border border-gray-200 rounded-xl p-4">
             <p className="text-xs text-gray-500">Remaining Daily Capacity</p>
-            <p className="text-xl font-semibold text-gray-900 mt-1">{availability.daily_remaining}</p>
+            <p className="text-xl font-semibold text-gray-900 mt-1">{availability.daily_limit_enabled === false ? "By time availability" : availability.daily_remaining}</p>
           </div>
         </div>
       )}
 
+      {lastUpdated&&<p className="text-xs text-gray-500 mb-2">Last updated: {lastUpdated.toLocaleTimeString('en-PH',{timeZone:'Asia/Manila'})}</p>}
+      {removedSlots.length>0&&<div className="bg-white border rounded-xl p-4 mb-4"><h3 className="font-semibold text-sm">Removed time slots</h3><p className="text-xs text-gray-500 my-2">Hidden from the customer calendar until restored. Restoring follows current operating rules.</p><div className="flex flex-wrap gap-2">{removedSlots.map(time=><button type="button" key={time} disabled={slotSaving||loading} onClick={()=>changeVisibility(time,false)} className="border rounded-lg px-3 py-2 text-xs disabled:opacity-50">Restore {formatTime12(time)}</button>)}</div></div>}
       <div ref={calendarFade} className="bg-white rounded-2xl border border-gray-200 card-shadow overflow-hidden">
         <div className="p-4 border-b border-gray-200 bg-gray-50">
           <p className="text-gray-900 font-semibold text-sm">{formattedDate}</p>
@@ -293,6 +311,7 @@ export default function AdminSchedules() {
                           <button onClick={() => editOverride(slot)} className="text-xs border border-gray-200 hover:border-gray-400 px-2.5 py-1.5 rounded-lg">
                             Edit
                           </button>
+                          <button type="button" disabled={slotSaving||loading||slot.booked>0} onClick={()=>changeVisibility(slot.time,true)} className="text-xs border border-red-200 text-red-600 px-2.5 py-1.5 rounded-lg disabled:opacity-40">Delete</button>
                           {slot.source === 'override' && (
                             <button onClick={() => resetOverride(slot)} className="text-xs border border-red-200 text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded-lg">
                               Reset

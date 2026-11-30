@@ -95,6 +95,7 @@ async function req(method, path, body) {
   try {
     res = await fetch(`${BASE}${path}`, {
       method,
+      ...(method === 'GET' ? { cache: 'no-store' } : {}),
       headers: {
         ...(!multipart ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -254,6 +255,7 @@ export const settingsApi = {
 };
 
 export const schedulesApi = {
+  setSlotVisibility: (date,time,removed) => req('PUT','/schedules/slot-visibility',{date,time,removed}),
   setWholeDay: (date, blocked) => req('PUT','/schedules/whole-day',{date,blocked}),
   getAll: (date) => req('GET', `/schedules${date ? `?date=${encodeURIComponent(date)}` : ''}`).then((r) => r.schedules),
   create: (data) => req('POST', '/schedules', data).then((r) => r.schedule),

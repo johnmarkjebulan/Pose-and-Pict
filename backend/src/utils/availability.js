@@ -110,6 +110,7 @@ async function getMonthAvailability(month, { transaction = null, packageId = nul
       closed: availability.closed,
       full: availability.full,
       daily_capacity: availability.daily_capacity,
+      daily_limit_enabled: availability.daily_limit_enabled,
       daily_booked: availability.daily_booked,
       daily_remaining: availability.daily_remaining,
       available_slots: availability.slots.filter((slot) => slot.available).length,
@@ -130,7 +131,7 @@ function assertSlotAvailable(availability, time) {
     err.status = 409;
     throw err;
   }
-  if (availability.daily_remaining <= 0) {
+  if (availability.daily_limit_enabled !== false && availability.daily_remaining <= 0) {
     const err = new Error('The selected date is fully booked.');
     err.status = 409;
     throw err;
