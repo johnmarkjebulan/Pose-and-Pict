@@ -1,3 +1,5 @@
+import EditableTime from "../../components/common/EditableTime";
+import {numberValue,parseTypedTime} from "../../utils/smartInputs.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -26,7 +28,8 @@ function InputField({ label, value, onChange, type = "text", disabled = false, h
         {label}
       </label>
       <input
-        type={type}
+        type={type === "number" ? "text" : type}
+        inputMode={type === "number" ? "decimal" : undefined}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange && onChange(e.target.value)}
@@ -64,7 +67,11 @@ export default function AdminSettings() {
 
   const saveSettings = async (partial) => {
     try {
-      const updated = await settingsApi.update(partial);
+      const payload={...partial};
+      const rules={studio_lat:{decimal:'coordinate',min:-90,max:90},studio_lng:{decimal:'coordinate',min:-180,max:180},daily_capacity:{min:1},slot_interval_minutes:{min:5,max:240},grace_period_minutes:{max:60},cancellation_hours:{},reschedule_hours:{}};
+      for(const [field,rule] of Object.entries(rules)){if(Object.hasOwn(payload,field)){const n=numberValue(payload[field],rule);if(n===null)throw Error('Enter a valid '+field.replace(/_/g,' ')+'.');payload[field]=n;}}
+      if(payload.business_hours){const hours={...payload.business_hours};for(const day of DAY_KEYS){const row=hours[day];if(!row)continue;const open=parseTypedTime(row.open),close=parseTypedTime(row.close);if(!row.closed&&(!open||!close||close<=open))throw Error('Enter valid opening and closing times for '+day+'.');hours[day]={...row,open:open||'09:00',close:close||'17:00'};}payload.business_hours=hours;}
+      const updated = await settingsApi.update(payload);
       setSettings(updated);
       toast("Settings saved.", "success");
     } catch (err) {
@@ -124,7 +131,7 @@ export default function AdminSettings() {
                 label="Latitude"
                 value={String(settings.studio_lat)}
                 onChange={(v) =>
-                  setSettings((s) => ({ ...s, studio_lat: parseFloat(v) || s.studio_lat }))
+                  setSettings((s) => ({ ...s, studio_lat: v }))
                 }
                 type="number"
               />
@@ -132,7 +139,7 @@ export default function AdminSettings() {
                 label="Longitude"
                 value={String(settings.studio_lng)}
                 onChange={(v) =>
-                  setSettings((s) => ({ ...s, studio_lng: parseFloat(v) || s.studio_lng }))
+                  setSettings((s) => ({ ...s, studio_lng: v }))
                 }
                 type="number"
               />
@@ -193,14 +200,14 @@ export default function AdminSettings() {
                   <div className="font-semibold text-sm text-gray-800">{day}</div>
                   <label className="text-xs text-gray-500">
                     <span className="block mb-1">Open</span>
-                    <input type="time" value={hours.open || "09:00"} disabled={hours.closed}
-                      onChange={(e) => updateHours({ open: e.target.value })}
+                    <EditableTime label={day+' open time'} value={hours.open ?? "09:00"} disabled={hours.closed}
+                      onChange={(v) => updateHours({ open: v })}
                       className="w-full bg-white border border-gray-200 px-3 py-2 rounded-lg text-sm disabled:bg-gray-100 disabled:text-gray-400" />
                   </label>
                   <label className="text-xs text-gray-500">
                     <span className="block mb-1">Close</span>
-                    <input type="time" value={hours.close || "17:00"} disabled={hours.closed}
-                      onChange={(e) => updateHours({ close: e.target.value })}
+                    <EditableTime label={day+' close time'} value={hours.close ?? "17:00"} disabled={hours.closed}
+                      onChange={(v) => updateHours({ close: v })}
                       className="w-full bg-white border border-gray-200 px-3 py-2 rounded-lg text-sm disabled:bg-gray-100 disabled:text-gray-400" />
                   </label>
                   <label className="flex items-center gap-2 text-sm text-gray-600 sm:pt-5">
@@ -214,12 +221,12 @@ export default function AdminSettings() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
             <InputField label="Daily Capacity" type="number" value={settings.daily_capacity}
-              onChange={(v) => setSettings((s) => ({ ...s, daily_capacity: Math.max(1, parseInt(v) || 1) }))}
+              onChange={(v) => setSettings((s) => ({ ...s, daily_capacity: v }))}
               hint="Maximum active bookings for one date." />
             <InputField label="Slot Capacity" type="number" value={1} disabled
               hint="One photography reservation per start time." />
-            <InputField label="Slot Interval (minutes)" type="number" value={settings.slot_interval_minutes || 60}
-              onChange={(v) => setSettings((s) => ({ ...s, slot_interval_minutes: Math.min(240, Math.max(5, parseInt(v) || 5)) }))}
+            <InputField label="Slot Interval (minutes)" type="number" value={settings.slot_interval_minutes ?? 60}
+              onChange={(v) => setSettings((s) => ({ ...s, slot_interval_minutes: v }))}
               hint="5-240 minutes between generated start times. Recommended: 5." />
           </div>
 
@@ -236,7 +243,7 @@ export default function AdminSettings() {
             preparation_buffer_minutes: settings.business_hours?._preparation_buffer_minutes ?? 5,
             daily_capacity: settings.daily_capacity,
             slot_capacity: 1,
-            slot_interval_minutes: settings.slot_interval_minutes || 60,
+            slot_interval_minutes: settings.slot_interval_minutes ?? 60,
           })}
             className="bg-gray-900 hover:bg-gray-800 text-white font-semibold px-6 py-3 rounded-xl text-sm transition-colors">
             Save Operating Rules
@@ -262,7 +269,7 @@ export default function AdminSettings() {
                 onChange={(e) =>
                   setSettings((s) => ({
                     ...s,
-                    grace_period_minutes: parseInt(e.target.value) || 0,
+                    grace_period_minutes: e.target.value,
                   }))
                 }
                 className="w-full bg-white border border-gray-200 focus:border-gray-400 text-gray-900 px-4 py-3 rounded-xl outline-none text-sm"
@@ -305,7 +312,7 @@ export default function AdminSettings() {
                 onChange={(e) =>
                   setSettings((s) => ({
                     ...s,
-                    cancellation_hours: parseInt(e.target.value) || 0,
+                    cancellation_hours: e.target.value,
                   }))
                 }
                 className="w-full bg-white border border-gray-200 focus:border-gray-400 text-gray-900 px-4 py-3 rounded-xl outline-none text-sm"
@@ -327,7 +334,7 @@ export default function AdminSettings() {
                 onChange={(e) =>
                   setSettings((s) => ({
                     ...s,
-                    reschedule_hours: parseInt(e.target.value) || 0,
+                    reschedule_hours: e.target.value,
                   }))
                 }
                 className="w-full bg-white border border-gray-200 focus:border-gray-400 text-gray-900 px-4 py-3 rounded-xl outline-none text-sm"

@@ -25,7 +25,8 @@ test('assignment route has Admin authorization, active staff validation, transac
   const route = source.slice(source.indexOf("router.patch('/:id/assigned-staff'"),source.indexOf('// POST /api/appointments/:id/session/start'));
   assert.match(route,/authenticate, requireAdmin/);
   assert.match(route,/await lockQueue\(transaction\)/);
-  assert.match(route,/role: 'staff', is_active: true/);
+  assert.match(route,/role: \{ \[Op\.in\]: \['admin', 'staff'\] \}, is_active: true/);
+  assert.match(route,/checked_in_by: staffId/);
   assert.match(route,/overlappingAssignment/);
   assert.match(route,/New Session Assignment/);
   assert.match(route,/Session Assignment Removed/);

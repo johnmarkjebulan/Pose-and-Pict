@@ -1,3 +1,5 @@
+import {SlotTimeEntry} from "../../components/common/EditableTime";
+import {numberValue} from "../../utils/smartInputs.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import PackagePager, { usePackagePage } from "../../components/common/PackagePager";
@@ -255,7 +257,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
           ) : !selectedAvailability || selectedAvailability.slots.length === 0 ? (
             <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-500">No studio time slots are available for this date.</div>
           ) : (
-            <div className="pp-book-time-grid">
+            <><SlotTimeEntry key={selectedDate+':'+packageId} slots={selectedAvailability.slots} onSelect={onSelectTime}/><div className="pp-book-time-grid">
               {selectedAvailability.slots.map((slot) => {
                 const isSel = selectedTime === slot.time;
                 return (
@@ -268,7 +270,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
                   </button>
                 );
               })}
-            </div>
+            </div></>
           )}
         </div>
       ) : <div className="py-6 text-center"><h3 className="text-sm font-semibold text-gray-900">Available times</h3><p className="text-sm text-gray-500 mt-2">Choose a date on the calendar to see available sessions.</p></div>}
@@ -295,14 +297,14 @@ function DetailsStep({ pkg, numPeople, setNumPeople, specialRequests, setSpecial
         <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">Number of People</label>
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setNumPeople(Math.max(1, numPeople - 1))}
+            onClick={() => setNumPeople(Math.max(1, Math.min(Number(pkg.max_people), (Number(numPeople)||1) - 1)))}
             className="w-10 h-10 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-lg transition-colors"
           >
             −
           </button>
-          <span className="w-12 text-center text-gray-900 font-semibold text-lg">{numPeople}</span>
+          <input aria-label="Number of people" type="number" inputMode="numeric" min="1" max={pkg.max_people} step="1" value={numPeople} onChange={e=>setNumPeople(e.target.value)} className="w-20 border rounded-lg px-2 py-2 text-center text-gray-900 font-semibold text-lg bg-white"/>
           <button
-            onClick={() => setNumPeople(Math.min(pkg.max_people, numPeople + 1))}
+            onClick={() => setNumPeople(Math.max(1, Math.min(Number(pkg.max_people), (Number(numPeople)||0) + 1)))}
             className="w-10 h-10 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-lg transition-colors"
           >
             +
@@ -751,17 +753,19 @@ export default function BookingWizard() {
   const handleNext = () => {
     if (step === 2) {
       const e = {};
-      if (numPeople < 1) e.numPeople = "At least 1 person required.";
-      if (selectedPackage && numPeople > selectedPackage.max_people)
-        e.numPeople = `Max ${selectedPackage.max_people} people for this package.`;
+      const count=numberValue(numPeople,{min:1,max:Number(selectedPackage?.max_people||1)});
+      if(count===null)e.numPeople="Enter a whole number between 1 and the package guest limit.";
       if (Object.keys(e).length) { setFieldErrors(e); return; }
       setFieldErrors({});
+      setNumPeople(count);
     }
     setStep((s) => s + 1);
   };
 
   const handleCreateAppointment = async () => {
     if (!user || !selectedPackage || !selectedDate || !selectedTime || submitting || createdAppt) return;
+    const guestCount=numberValue(numPeople,{min:1,max:Number(selectedPackage.max_people)});
+    if(guestCount===null){toast("Enter a valid guest count.","error");return;}
     setSubmitting(true);
 
     try {
@@ -769,7 +773,7 @@ export default function BookingWizard() {
         package_id: selectedPackage.id,
         date: selectedDate,
         time: selectedTime,
-        num_people: numPeople,
+        num_people: guestCount,
         special_requests: specialRequests,
         addon_ids: selectedAddonIds,
       });
@@ -844,7 +848,7 @@ export default function BookingWizard() {
     return (
       <PackageStep
         selected={selectedPackage}
-        onSelect={(p) => { if (selectedPackage?.id !== p.id) { setSelectedPackage(p); setSelectedDate(""); setSelectedTime(""); setSelectedAddonIds([]); setAddonObjects([]); setNumPeople(n => Math.min(n, p.max_people)); } }}
+        onSelect={(p) => { if (selectedPackage?.id !== p.id) { setSelectedPackage(p); setSelectedDate(""); setSelectedTime(""); setSelectedAddonIds([]); setAddonObjects([]); setNumPeople(n => Math.max(1,Math.min(Number(n)||1,p.max_people))); } }}
       />
     );
   };

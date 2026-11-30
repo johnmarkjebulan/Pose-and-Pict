@@ -1,3 +1,5 @@
+import EditableTime from "../../components/common/EditableTime";
+import {parseTypedTime} from "../../utils/smartInputs.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import { useEffect, useMemo, useState } from "react";
@@ -82,7 +84,8 @@ export default function AdminSchedules() {
 
   const saveOverride = async () => {
     const capacity = 1;
-    if (!newTime || !Number.isInteger(capacity) || capacity < 1) {
+    const normalizedTime=parseTypedTime(newTime);
+    if (!normalizedTime || !Number.isInteger(capacity) || capacity < 1) {
       toast("Enter a valid time and capacity.", "error");
       return;
     }
@@ -91,14 +94,14 @@ export default function AdminSchedules() {
         await schedulesApi.update(editingId, { blocked: newBlocked });
         toast("Schedule override updated.", "success");
       } else {
-        const existing = overrideByTime.get(newTime);
+        const existing = overrideByTime.get(normalizedTime);
         if (existing) {
           await schedulesApi.update(existing.id, { blocked: newBlocked });
           toast("Existing override updated.", "success");
         } else {
           await schedulesApi.create({
             date: selectedDate,
-            time: newTime,
+            time: normalizedTime,
             max_capacity: capacity,
             blocked: newBlocked,
           });
@@ -201,11 +204,10 @@ export default function AdminSchedules() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
             <div>
               <label className="text-gray-500 text-xs block mb-1">Time</label>
-              <input
-                type="time"
+              <EditableTime label="Schedule override time"
                 value={newTime}
                 disabled={Boolean(editingId)}
-                onChange={(e) => setNewTime(e.target.value)}
+                onChange={setNewTime}
                 className="w-full bg-white border border-gray-200 focus:border-gray-400 disabled:bg-gray-100 disabled:text-gray-500 text-gray-900 px-4 py-2.5 rounded-lg text-sm outline-none"
               />
             </div>

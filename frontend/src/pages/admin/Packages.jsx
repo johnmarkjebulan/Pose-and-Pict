@@ -1,3 +1,4 @@
+import {numberValue} from "../../utils/smartInputs.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "../../contexts/ToastContext";
@@ -7,7 +8,7 @@ import { packagePhoto } from "../../utils/catalogMedia";
 const emptyPkg = () => ({
   name: "",
   description: "",
-  price: 0,
+  price: "",
   duration: 60,
   max_people: 2,
   printed_photos: 0,
@@ -183,7 +184,7 @@ export default function AdminPackages() {
   const [showAddonForm, setShowAddonForm] = useState(false);
   const [addonMode, setAddonMode] = useState("create");
   const [editAddon, setEditAddon] = useState(null);
-  const [addonData, setAddonData] = useState({ name: "", description: "", price: 0, active: true });
+  const [addonData, setAddonData] = useState({ name: "", description: "", price: "", active: true });
 
   const load = async () => {
     try {
@@ -252,15 +253,19 @@ export default function AdminPackages() {
 
   const savePkg = async () => {
     if (!formData.name.trim()) { toast("Package name is required.", "error"); return; }
-    if (formData.price <= 0) { toast("Price must be greater than zero.", "error"); return; }
-    if (formData.duration <= 0) { toast("Duration must be greater than zero.", "error"); return; }
+    const price=numberValue(formData.price,{decimal:true,min:0.01,max:99999999.99});
+    const duration=numberValue(formData.duration,{min:1});
+    const max_people=numberValue(formData.max_people,{min:1});
+    const printed_photos=numberValue(formData.printed_photos,{optional:true});
+    if([price,duration,max_people,printed_photos].some(v=>v===null)){toast("Enter a valid price, duration, guest limit and printed photo count.","error");return;}
+    const payload={...formData,price,duration,max_people,printed_photos};
 
     try {
       if (formMode === "edit" && editPkg) {
-        await packagesApi.update(editPkg.id, formData);
+        await packagesApi.update(editPkg.id, payload);
         toast("Package updated successfully.", "success");
       } else {
-        await packagesApi.create(formData);
+        await packagesApi.create(payload);
         toast("Package created successfully.", "success");
       }
       setShowForm(false);
@@ -292,13 +297,15 @@ export default function AdminPackages() {
 
   const saveAddon = async () => {
     if (!addonData.name.trim()) { toast("Name is required.", "error"); return; }
-    if (addonData.price <= 0) { toast("Price must be greater than zero.", "error"); return; }
+    const price=numberValue(addonData.price,{decimal:true,min:0.01,max:99999999.99});
+    if(price===null){toast("Enter a valid positive price (up to 2 decimal places).","error");return;}
+    const payload={...addonData,price};
     try {
       if (addonMode === "edit" && editAddon) {
-        await packagesApi.updateAddon(editAddon.id, addonData);
+        await packagesApi.updateAddon(editAddon.id, payload);
         toast("Add-on updated successfully.", "success");
       } else {
-        await packagesApi.createAddon(addonData);
+        await packagesApi.createAddon(payload);
         toast("Add-on created successfully.", "success");
       }
       setShowAddonForm(false);
@@ -352,7 +359,7 @@ export default function AdminPackages() {
               : () => {
                   setAddonMode("create");
                   setEditAddon(null);
-                  setAddonData({ name: "", description: "", price: 0, active: true });
+                  setAddonData({ name: "", description: "", price: "", active: true });
                   setShowAddonForm(true);
                 }
           }
@@ -501,7 +508,7 @@ export default function AdminPackages() {
                 onClick={() => {
                   setAddonMode("create");
                   setEditAddon(null);
-                  setAddonData({ name: "", description: "", price: 0, active: true });
+                  setAddonData({ name: "", description: "", price: "", active: true });
                   setShowAddonForm(true);
                 }}
                 className="bg-gray-900 hover:bg-gray-800 text-white font-semibold px-6 py-2.5 rounded-xl text-sm transition-colors"
@@ -659,12 +666,11 @@ export default function AdminPackages() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FormField label="Package Price (₱)" required>
                     <input
-                      type="number"
+                      type="text" inputMode="decimal" placeholder="1499.00"
                       value={formData.price}
                       min="0"
-                      step="100"
                       onChange={(e) =>
-                        setFormData((p) => ({ ...p, price: parseFloat(e.target.value) || 0 }))
+                        setFormData((p) => ({ ...p, price: e.target.value }))
                       }
                       className={inputClass}
                     />
@@ -676,7 +682,7 @@ export default function AdminPackages() {
                       min="15"
                       step="15"
                       onChange={(e) =>
-                        setFormData((p) => ({ ...p, duration: parseInt(e.target.value) || 60 }))
+                        setFormData((p) => ({ ...p, duration: e.target.value }))
                       }
                       className={inputClass}
                     />
@@ -696,7 +702,7 @@ export default function AdminPackages() {
                       value={formData.max_people}
                       min="1"
                       onChange={(e) =>
-                        setFormData((p) => ({ ...p, max_people: parseInt(e.target.value) || 1 }))
+                        setFormData((p) => ({ ...p, max_people: e.target.value }))
                       }
                       className={inputClass}
                     />
@@ -709,7 +715,7 @@ export default function AdminPackages() {
                       onChange={(e) =>
                         setFormData((p) => ({
                           ...p,
-                          printed_photos: parseInt(e.target.value) || 0,
+                          printed_photos: e.target.value,
                         }))
                       }
                       className={inputClass}
@@ -866,11 +872,11 @@ export default function AdminPackages() {
               </FormField>
               <FormField label="Price (₱)" required>
                 <input
-                  type="number"
-                  value={addonData.price}
+                  type="text" inputMode="decimal" placeholder="1499.00"
+                      value={addonData.price}
                   min="0"
                   onChange={(e) =>
-                    setAddonData((a) => ({ ...a, price: parseFloat(e.target.value) || 0 }))
+                    setAddonData((a) => ({ ...a, price: e.target.value }))
                   }
                   className={inputClass}
                 />

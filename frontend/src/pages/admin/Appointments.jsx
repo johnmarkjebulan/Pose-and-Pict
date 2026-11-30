@@ -1,3 +1,5 @@
+import {SlotTimeEntry} from "../../components/common/EditableTime";
+import {useOperatorWorkload} from "../../components/common/OperatorWorkload";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { rescheduleDetails } from "../../utils/rescheduleDetails.mjs";
 import { studioToday } from "../../utils/date";
@@ -36,6 +38,7 @@ export default function Appointments() {
   const { showToast } = useToast();
   const now = useScheduleClock();
   const staffOptions = useStaffOptions();
+  const operatorState=useOperatorWorkload();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
@@ -208,6 +211,7 @@ export default function Appointments() {
                   }
                   className="border rounded px-3 py-2 text-sm"
                 />
+                <SlotTimeEntry key={rescheduleData.date} slots={rescheduleSlots} disabled={!rescheduleData.date || rescheduleLoading} onSelect={time=>setRescheduleData(d=>({...d,time}))}/>
                 <select
                   value={rescheduleData.time}
                   disabled={!rescheduleData.date || rescheduleLoading}
@@ -451,7 +455,7 @@ export default function Appointments() {
               </div>
             </div>
 
-            <StaffAssignment appointment={selected} options={staffOptions} onChanged={updated=>{setSelected(current=>current?.id===updated.id?updated:current);setAppointments(rows=>rows.map(row=>row.id===updated.id?updated:row));}} />
+            <StaffAssignment appointment={selected} options={staffOptions} operatorState={operatorState} onChanged={updated=>{setSelected(current=>current?.id===updated.id?updated:current);setAppointments(rows=>rows.map(row=>row.id===updated.id?updated:row));}} />
             {renderActions(selected)}
           </div>
         )}

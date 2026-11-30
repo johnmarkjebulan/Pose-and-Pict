@@ -208,8 +208,8 @@ router.get('/:id/staff-availability', authenticate, requireAdmin, async (req,res
   try {
     const target=await Appointment.findByPk(req.params.id,{include:appointmentInclude});
     if(!target) return res.status(404).json({error:'Appointment not found.'});
-    const [staff,assignments]=await Promise.all([User.findAll({where:{role:'staff',is_active:true},attributes:['id','name']}),PhotoWorkflow.findAll({where:{assigned_staff_id:{[Op.ne]:null}},include:[{model:Appointment,as:'appointment',required:true,where:{status:{[Op.in]:RESERVED}},include:[{model:Package,as:'package',attributes:['duration']}]}]})]);
-    const result=staff.map(s=>{const clash=overlappingAssignment(target,assignments.filter(a=>a.assigned_staff_id===s.id).map(a=>a.appointment));return {id:s.id,name:s.name,availability:clash?(clash.status==='now_serving'?'In session (conflict)':'Assigned (conflict)'):'Available for this slot',available:!clash};});
+    const [staff,assignments,actual]=await Promise.all([User.findAll({where:{role:{[Op.in]:['admin','staff']},is_active:true},attributes:['id','name','role']}),PhotoWorkflow.findAll({where:{assigned_staff_id:{[Op.ne]:null}},include:[{model:Appointment,as:'appointment',required:true,where:{status:{[Op.in]:RESERVED}},include:[{model:Package,as:'package',attributes:['duration']}]}]}),Appointment.findAll({where:{status:'now_serving'},include:[{model:Package,as:'package',attributes:['duration']}]})]);
+    const result=staff.map(s=>{const clash=overlappingAssignment(target,[...assignments.filter(a=>a.assigned_staff_id===s.id).map(a=>a.appointment),...actual.filter(a=>a.checked_in_by===s.id)]);return {id:s.id,name:s.name,role:s.role,availability:clash?(clash.status==='now_serving'?'In session (conflict)':'Assigned (conflict)'):'Available for this slot',available:!clash};});
     res.json({staff:result});
   }catch(err){next(err);}
 });
@@ -218,25 +218,26 @@ router.patch('/:id/assigned-staff', authenticate, requireAdmin, async (req, res,
   try {
     const staffId = req.body.staff_id;
     if (staffId !== null && (typeof staffId !== 'string' || !/^[0-9a-f-]{36}$/i.test(staffId))) {
-      return res.status(400).json({ error: 'Select a valid staff account, or choose Unassigned.' });
+      return res.status(400).json({ error: 'Select a valid operator account, or choose Unassigned.' });
     }
     const result = await sequelize.transaction(async transaction => {
       await lockQueue(transaction);
       const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!appt) { const e = new Error('Appointment not found.'); e.status = 404; throw e; }
-      if (!canAssignStaff(appt.status)) throw conflict('Staff can be assigned only before a confirmed session starts.');
+      if (!canAssignStaff(appt.status)) throw conflict('Operators can be assigned only before a confirmed session starts.');
       const workflow = await PhotoWorkflow.findByPk(appt.id, { transaction, lock: transaction.LOCK.UPDATE });
       const previousId = workflow?.assigned_staff_id || null;
       if (staffId === previousId) return { appt, changed: false };
       let staff = null;
       if (staffId) {
-        staff = await User.findOne({ where: { id: staffId, role: 'staff', is_active: true }, transaction, lock: transaction.LOCK.UPDATE });
-        if (!staff) throw conflict('Choose an active staff account.');
+        staff = await User.findOne({ where: { id: staffId, role: { [Op.in]: ['admin', 'staff'] }, is_active: true }, transaction, lock: transaction.LOCK.UPDATE });
+        if (!staff) throw conflict('Choose an active Admin or Staff account.');
         const assignments = await PhotoWorkflow.findAll({ where: { assigned_staff_id: staffId, appointment_id: { [Op.ne]: appt.id } },
           include: [{ model: Appointment, as: 'appointment', required: true, where: { status: { [Op.in]: RESERVED } },
             include: [{ model: Package, as: 'package', attributes: ['duration'] }] }], transaction });
         const pkg = await Package.findByPk(appt.package_id, { attributes: ['duration'], transaction });
-        const clash = overlappingAssignment({ ...appt.toJSON(), package: pkg }, assignments.map(row => row.appointment));
+        const actual = await Appointment.findAll({ where: { status: 'now_serving', checked_in_by: staffId }, include: [{ model: Package, as: 'package', attributes: ['duration'] }], transaction });
+        const clash = overlappingAssignment({ ...appt.toJSON(), package: pkg }, [...assignments.map(row => row.appointment), ...actual]);
         if (clash) throw conflict(`${staff.name} is already assigned to overlapping booking ${clash.tracking_number}.`);
       }
       if (workflow) await workflow.update({ assigned_staff_id: staffId, last_updated_by: req.user.id }, { transaction });
@@ -639,7 +640,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         if (updateData.date !== appt.date || updateData.time !== appt.time) {
           const workflow = await PhotoWorkflow.findByPk(appt.id, { transaction, lock: transaction.LOCK.UPDATE });
           if (workflow?.assigned_staff_id) {
-            await Notification.create({ user_id: workflow.assigned_staff_id, title: 'Session Rescheduled', message: `${appt.tracking_number} was rescheduled and needs a new staff assignment.`, type: 'booking', related_id: appt.id, related_type: 'appointment' }, { transaction });
+            await Notification.create({ user_id: workflow.assigned_staff_id, title: 'Session Rescheduled', message: `${appt.tracking_number} was rescheduled and needs a new operator assignment.`, type: 'booking', related_id: appt.id, related_type: 'appointment' }, { transaction });
             await workflow.update({ assigned_staff_id: null, last_updated_by: req.user.id }, { transaction });
           }
         }
