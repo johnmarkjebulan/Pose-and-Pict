@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import BookingConfirmation, { canShowConfirmation } from "../../components/common/BookingConfirmation";
 import { useAuth } from "../../contexts/AuthContext";
 import { appointmentsApi } from "../../services/api";
+import { scheduleTiming } from "../../utils/appointmentTiming.mjs";
 import { StatusBadge } from "../../components/common/StatusBadge";
 
 const TABS = [
@@ -102,11 +103,12 @@ function BookingCard({ appt, onPayment, rejected }) {
         {paymentError && <p role="alert" className="text-red-600 text-xs mb-3">{paymentError}</p>}
         {payOpen && payable && createPortal(<div className="pp-portal fixed inset-0 z-[70] bg-black/80 flex items-start justify-center p-4 overflow-auto" role="dialog" aria-modal="true" aria-label="Complete payment"><div className="bg-white rounded-2xl p-4 max-w-5xl w-full my-auto"><div className="flex justify-end mb-3"><button type="button" onClick={()=>setPayOpen(false)} className="border rounded-lg px-4 py-2">Close</button></div><PaymentStep appt={appt} settings={settings} onComplete={()=>{setPayOpen(false);onPayment();}}/></div></div>, document.body)}
         {/* Actions */}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link to="/client/appointments"
             className="flex-1 text-center bg-gray-900 hover:bg-gray-800 text-white font-semibold text-sm py-2.5 rounded-xl transition-colors">
             View Details
           </Link>
+          {["confirmed","rescheduled"].includes(appt.status) && scheduleTiming(appt).scheduled>Date.now() && <Link to={"/client/appointments?reschedule="+encodeURIComponent(appt.id)} className="flex-1 text-center border rounded-xl text-sm font-semibold py-2.5">Request Reschedule</Link>}
           {payable && <button type="button" onClick={openPayment} className="flex-1 border border-amber-300 rounded-xl text-sm font-semibold py-2.5">{(rejected || appt.payment_status === "rejected") ? "Resubmit Payment Proof" : "Complete / Resubmit Payment"}</button>}
           {appt.status === "completed" && (
             <Link to="/client/feedback"

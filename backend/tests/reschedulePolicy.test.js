@@ -1,0 +1,13 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {requestError,newScheduleError,cleanReason,parseReason,requestRecord,decisionRecord}=require('../src/utils/reschedulePolicy');
+const {scheduledTime}=require('../src/utils/sessionSecurity');
+const date='2031-01-06', appt={id:'A',status:'confirmed',date,time:'10:00'};
+const now=scheduledTime({date,time:'09:55'});
+test('late reschedule before start is allowed for admin review',()=>assert.equal(requestError(appt,now),null));
+test('reschedule cannot be requested at or after scheduled start',()=>assert.ok(requestError(appt,scheduledTime(appt))));
+test('reschedule cannot be requested while checked in, active, pending or already requested',()=>{for(const status of ['waiting','checked_in','now_serving','pending','reschedule_requested','completed','cancelled'])assert.ok(requestError({...appt,status},now));});
+test('replacement must be valid, future and different',()=>{assert.ok(newScheduleError(appt,date,'10:00',now));assert.ok(newScheduleError(appt,date,'09:55',now));assert.ok(newScheduleError(appt,'2031-02-30','10:00',now));assert.ok(newScheduleError(appt,date,'25:00',now));assert.equal(newScheduleError(appt,date,'11:00',now),null);});
+test('preference record preserves original reason and late flag',()=>{const p=parseReason(requestRecord(date,'11:00',' Family emergency ',true));assert.equal(p.preferred_time,'11:00');assert.equal(p.reason,'Family emergency');assert.equal(p.late,true);});
+test('legacy notes remain readable and approval preserves customer request',()=>{assert.equal(parseReason('Older notes').reason,'Older notes');const pending={...appt,status:'reschedule_requested',reschedule_reason:requestRecord(date,'11:00','customer reason',false)};const p=parseReason(decisionRecord(pending,'Different time agreed','approved','admin',date,'12:00'));assert.equal(p.reason,'customer reason');assert.equal(p.approved_time,'12:00');assert.equal(p.original_time,'10:00');});
+test('denial records reason without changing the original schedule',()=>{const p=parseReason(decisionRecord({...appt,status:'reschedule_requested',reschedule_reason:'old'},'No available time','denied','admin'));assert.equal(p.decision,'denied');assert.equal(p.original_time,'10:00');assert.equal(p.approved_time,undefined);});
+test('reason input must be a nonempty string and bounded',()=>{assert.equal(cleanReason({}), '');assert.equal(cleanReason('   '),'');assert.equal(cleanReason('x'.repeat(900)).length,700);});

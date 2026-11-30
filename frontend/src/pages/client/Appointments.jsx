@@ -1,12 +1,14 @@
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import SessionStatus from "../../components/common/SessionStatus";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { rescheduleDetails } from "../../utils/rescheduleDetails.mjs";
+import { scheduleTiming } from "../../utils/appointmentTiming.mjs";
 import { QRCodeSVG } from "qrcode.react";
 import { canShowConfirmation } from "../../components/common/BookingConfirmation";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
-import { appointmentsApi, packagesApi, settingsApi } from "../../services/api";
+import { appointmentsApi, packagesApi, settingsApi, availabilityApi } from "../../services/api";
 import { StatusBadge } from "../../components/common/StatusBadge";
 import { studioToday, studioAppointmentDate } from "../../utils/date";
 
@@ -19,6 +21,13 @@ export default function ClientAppointments() {
   const [expandedQR, setExpandedQR] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
   const [actionNote, setActionNote] = useState("");
+  const [searchParams,setSearchParams]=useSearchParams();
+  const [preferredDate,setPreferredDate]=useState("");
+  const [preferredTime,setPreferredTime]=useState("");
+  const [preferredSlots,setPreferredSlots]=useState([]);
+  const [slotLoading,setSlotLoading]=useState(false);
+  const [slotError,setSlotError]=useState("");
+  const [requestBusy,setRequestBusy]=useState(false);
 
   const load = async () => {
     if (!user) return;
@@ -62,12 +71,29 @@ export default function ClientAppointments() {
     return hoursUntil > settings.cancellation_hours;
   };
 
-  const canReschedule = (appt) => {
-    if (!["confirmed", "rescheduled"].includes(appt.status)) return false;
-    const apptDateTime = studioAppointmentDate(appt.date, appt.time);
-    const hoursUntil = (apptDateTime.getTime() - Date.now()) / 3_600_000;
-    return hoursUntil > settings.reschedule_hours;
-  };
+  const canReschedule = appt => ["confirmed","rescheduled"].includes(appt.status) && scheduleTiming(appt).scheduled > Date.now();
+  function openReschedule(appt) {
+    setPreferredDate("");setPreferredTime("");setPreferredSlots([]);setSlotError("");setSlotLoading(false);
+    setActionNote("");setConfirmAction({type:"reschedule",apptId:appt.id});
+  }
+  useEffect(()=>{
+    const id=searchParams.get("reschedule");
+    const appt=appointments.find(a=>a.id===id);
+    if(!appt)return;
+    if(canReschedule(appt))openReschedule(appt);
+    else toast("This appointment is no longer eligible for rescheduling.","info");
+    setSearchParams({}, {replace:true});
+  },[appointments,searchParams]);
+  const requestAppt=appointments.find(a=>a.id===confirmAction?.apptId);
+  const requestId=requestAppt?.id, requestPackage=requestAppt?.package_id, originalDate=requestAppt?.date, originalTime=requestAppt?.time;
+  useEffect(()=>{
+    if(confirmAction?.type!=="reschedule" || !preferredDate || !requestId)return;
+    let active=true;setSlotLoading(true);setSlotError("");setPreferredSlots([]);setPreferredTime("");
+    availabilityApi.getDate(preferredDate,requestId,requestPackage).then(data=>{
+      if(active)setPreferredSlots((data.slots||[]).filter(s=>s.available && !(preferredDate===originalDate && s.time===String(originalTime).slice(0,5))));
+    }).catch(err=>{if(active)setSlotError(err.message||"Unable to load times.");}).finally(()=>{if(active)setSlotLoading(false);});
+    return ()=>{active=false;};
+  },[confirmAction?.type,preferredDate,requestId,requestPackage,originalDate,originalTime]);
 
   const handleCancelRequest = async (appt) => {
     if (!user) return;
@@ -83,16 +109,14 @@ export default function ClientAppointments() {
   };
 
   const handleRescheduleRequest = async (appt) => {
-    if (!user) return;
+    if(!user || requestBusy || !canReschedule(appt) || !preferredDate || !preferredSlots.some(s=>s.time===preferredTime) || !actionNote.trim()) return;
+    setRequestBusy(true);
     try {
-      await appointmentsApi.update(appt.id, { status: "reschedule_requested", reschedule_reason: actionNote });
-      toast("Reschedule request submitted. An admin will reach out to arrange a new date.", "info");
-      setConfirmAction(null);
-      setActionNote("");
-      await load();
-    } catch (err) {
-      toast(err.message || "Failed to submit reschedule request.", "error");
-    }
+      await appointmentsApi.update(appt.id,{status:"reschedule_requested",reschedule_reason:actionNote,preferred_date:preferredDate,preferred_time:preferredTime});
+      toast("Reschedule request submitted. Your original slot stays reserved until Admin approval.","info");
+      setConfirmAction(null);setActionNote("");await load();
+    }catch(err){toast(err.message||"Failed to submit reschedule request.","error");}
+    finally{setRequestBusy(false);}
   };
 
   const confirmingAppt = confirmAction
@@ -161,11 +185,14 @@ export default function ClientAppointments() {
               </div>
             )}
 
+            {appt.status==="reschedule_requested" && <div className="rounded-xl border border-amber-200 p-3 text-sm space-y-1"><p className="font-semibold">Reschedule request pending</p><p>Your original appointment remains reserved until Admin approval. The preferred slot is not guaranteed.</p>{rescheduleDetails(appt.reschedule_reason).preferred_date && <p>Preferred: {rescheduleDetails(appt.reschedule_reason).preferred_date} · {formatTime12(rescheduleDetails(appt.reschedule_reason).preferred_time)} PHT</p>}{rescheduleDetails(appt.reschedule_reason).late && <p>Short-notice request — Admin approval required.</p>}</div>}
+            {rescheduleDetails(appt.reschedule_reason).decision === "denied" && appt.status === "confirmed" && <div className="rounded-xl border border-gray-200 p-3 text-sm">Reschedule request denied. Original schedule retained. {rescheduleDetails(appt.reschedule_reason).admin_reason}</div>}
+            {["confirmed","rescheduled"].includes(appt.status) && !reschedulable && <p className="text-xs text-gray-500">Scheduled start has passed. Contact the studio for rescheduling assistance.</p>}
             {/* Action buttons */}
             {(cancelable || reschedulable || ["pending", "confirmed", "rescheduled"].includes(appt.status)) && (
               <div className="flex flex-col gap-2 pt-2">
                 {reschedulable && (
-                  <button onClick={() => { setConfirmAction({ type: "reschedule", apptId: appt.id }); setActionNote(""); }}
+                  <button onClick={() => openReschedule(appt)}
                     className="w-full text-left px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-medium transition-colors flex items-center gap-2">
                     <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                     Request Reschedule
@@ -300,7 +327,7 @@ export default function ClientAppointments() {
       {/* Cancel / Reschedule confirmation modal */}
       {confirmAction && confirmingAppt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl max-h-[90vh] overflow-y-auto">
             <h3 className="font-semibold text-gray-900 mb-1">
               {confirmAction.type === "cancel" ? "Request Cancellation" : "Request Reschedule"}
             </h3>
@@ -311,18 +338,26 @@ export default function ClientAppointments() {
             </p>
 
 
+            {confirmAction.type==="reschedule" && <div className="space-y-3 mb-4">
+              <p className="text-xs text-gray-500">Your original slot stays reserved until approval. The preferred slot is not guaranteed.</p>
+              {(scheduleTiming(confirmingAppt).scheduled-Date.now())/3600000 < Number(settings.reschedule_hours ?? 48) && <p className="rounded-lg border border-amber-200 p-2 text-xs text-amber-700">Short-notice request. Admin will decide whether to approve it.</p>}
+              <label className="block text-xs">Preferred date<input type="date" min={studioToday()} value={preferredDate} disabled={requestBusy} onChange={e=>{setPreferredDate(e.target.value);setPreferredTime("");setPreferredSlots([]);}} className="block w-full border rounded-lg p-2 mt-1" /></label>
+              <label className="block text-xs">Preferred time<select value={preferredTime} disabled={requestBusy || !preferredDate || slotLoading} onChange={e=>setPreferredTime(e.target.value)} className="block w-full border rounded-lg p-2 mt-1 bg-white"><option value="">{slotLoading?"Loading times...":"Select available time"}</option>{preferredSlots.map(s=><option key={s.time} value={s.time}>{formatTime12(s.time)}</option>)}</select></label>
+              {slotError && <p role="alert" className="text-xs text-red-600">{slotError}</p>}
+              {preferredDate && !slotLoading && !slotError && !preferredSlots.length && <p className="text-xs text-gray-500">No available replacement times on this date. Choose another date.</p>}
+            </div>}
             <div className="mb-4">
               <label className="text-gray-500 text-xs uppercase tracking-wider block mb-2">
-                {confirmAction.type === "cancel" ? "Reason (required)" : "Preferred dates / notes (required)"}
+                {confirmAction.type === "cancel" ? "Reason (required)" : "Reason (required)"}
               </label>
               <textarea value={actionNote} onChange={e => setActionNote(e.target.value)}
-                placeholder={confirmAction.type === "cancel" ? "Let us know why you're cancelling..." : "e.g. Prefer next Saturday morning..."}
+                placeholder={confirmAction.type === "cancel" ? "Let us know why you're cancelling..." : "Why do you need a new schedule?"}
                 rows={3}
                 className="w-full bg-gray-50 border border-gray-200 focus:border-gray-400 text-gray-900 placeholder:text-gray-400 px-3 py-2 rounded-xl outline-none text-sm resize-none transition-colors" />
             </div>
 
             <div className="flex gap-3">
-              <button onClick={() => { setConfirmAction(null); setActionNote(""); }}
+              <button disabled={requestBusy} onClick={() => { setConfirmAction(null); setActionNote(""); }}
                 className="flex-1 px-4 py-2.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl text-sm transition-colors">
                 Back
               </button>
@@ -331,10 +366,10 @@ export default function ClientAppointments() {
                   if (confirmAction.type === "cancel") handleCancelRequest(confirmingAppt);
                   else handleRescheduleRequest(confirmingAppt);
                 }}
-                disabled={!actionNote.trim()}
+                disabled={!actionNote.trim() || (confirmAction.type==="reschedule" && (requestBusy || slotLoading || !preferredDate || !preferredSlots.some(s=>s.time===preferredTime) || !canReschedule(confirmingAppt)))}
                 className={`flex-1 px-4 py-2.5 font-semibold rounded-xl text-sm transition-colors text-white disabled:opacity-40 disabled:cursor-not-allowed
                   ${confirmAction.type === "cancel" ? "bg-red-600 hover:bg-red-700" : "bg-gray-900 hover:bg-gray-800"}`}>
-                Confirm Request
+                {requestBusy ? "Submitting..." : "Confirm Request"}
               </button>
             </div>
           </div>

@@ -19,6 +19,7 @@ const { arrivalError, earlyStartError, identityError, staffActionError } = requi
 const { nextEligibleBooking, validDuration } = require('../../utils/schedulingPolicy');
 const { scheduledTime } = require('../../utils/sessionSecurity');
 const { earlySessionError } = require('../../utils/earlyStartPolicy');
+const { requestError, newScheduleError, cleanReason, requestRecord, decisionRecord } = require('../../utils/reschedulePolicy');
 const { normalizeSettings } = require('../../utils/availabilityCore');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { dateKeyInTimeZone, hoursUntilAppointment, isValidDateKey } = require('../../utils/dateTime');
@@ -471,11 +472,14 @@ router.patch('/:id', authenticate, async (req, res, next) => {
       const hoursRemaining = hoursUntilAppointment(appt.date, appt.time);
       const threshold = targetStatus === 'cancellation_requested'
         ? Number(settings?.cancellation_hours || 24)
-        : Number(settings?.reschedule_hours || 48);
-      if (hoursRemaining < threshold) {
-        return res.status(409).json({
-          error: `${targetStatus === 'cancellation_requested' ? 'Cancellation' : 'Reschedule'} requests must be made at least ${threshold} hours before the appointment.`,
-        });
+        : Number(settings?.reschedule_hours ?? 48);
+      if (targetStatus === 'cancellation_requested' && hoursRemaining < threshold) {
+        return res.status(409).json({error: 'Cancellation requests must be made at least '+threshold+' hours before the appointment.'});
+      }
+      if (targetStatus === 'reschedule_requested') {
+        const error = requestError(appt) || newScheduleError(appt,req.body.preferred_date,req.body.preferred_time);
+        if (error) throw conflict(error);
+        if (!cleanReason(req.body.reschedule_reason)) return res.status(400).json({error:'A reason is required.'});
       }
 
       const reason = targetStatus === 'cancellation_requested'
@@ -485,7 +489,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
 
       updateData.status = targetStatus;
       if (targetStatus === 'cancellation_requested') updateData.cancellation_reason = String(reason).trim().slice(0, 2000);
-      if (targetStatus === 'reschedule_requested') updateData.reschedule_reason = String(reason).trim().slice(0, 2000);
+      if (targetStatus === 'reschedule_requested') updateData.reschedule_reason = requestRecord(req.body.preferred_date,req.body.preferred_time,reason,(scheduledTime(appt)-Date.now())/3600000<threshold);
     } else {
       // checked_in is retained in the database for compatibility, but the live workflow
       // goes directly to waiting so Scanner and Queue cannot drift apart.
@@ -500,7 +504,11 @@ router.patch('/:id', authenticate, async (req, res, next) => {
       if (targetStatus === 'rescheduled') {
         const newDate = req.body.date;
         const newTime = req.body.time;
-        if (!newDate || !newTime) return res.status(400).json({ error: 'New date and time are required for rescheduling' });
+        if (!['confirmed','rescheduled','reschedule_requested'].includes(appt.status)) throw conflict('Only confirmed bookings or pending reschedule requests can be rescheduled.');
+        const error = newScheduleError(appt,newDate,newTime);
+        if (error) throw conflict(error);
+        if (!cleanReason(req.body.reschedule_reason)) return res.status(400).json({error:'An Admin reason is required.'});
+        updateData.reschedule_reason = decisionRecord(appt,req.body.reschedule_reason,'approved',req.user.id,newDate,newTime);
         const availability = await getDateAvailability(newDate, { excludeAppointmentId: appt.id, packageId: appt.package_id });
         assertSlotAvailable(availability, newTime);
         updateData.date = newDate;
@@ -513,6 +521,10 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         updateData.checked_in_by = null;
       }
 
+      if (appt.status === 'reschedule_requested' && targetStatus === 'confirmed') {
+        if (!cleanReason(req.body.reschedule_reason)) return res.status(400).json({error:'A reason for denying the request is required.'});
+        updateData.reschedule_reason = decisionRecord(appt,req.body.reschedule_reason,'denied',req.user.id);
+      }
       if (targetStatus === 'completed') updateData.service_end_at = new Date();
       if (targetStatus === 'cancelled') updateData.queue_number = null;
     }
@@ -525,6 +537,8 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         await lockQueue(transaction);
         const current = await Appointment.findByPk(appt.id, { transaction, lock: transaction.LOCK.UPDATE });
         if (!current || current.status !== previousStatus || current.date !== appt.date || current.time !== appt.time) throw conflict('Appointment changed. Refresh and retry.');
+        const error = newScheduleError(current,updateData.date,updateData.time);
+        if (error) throw conflict(error);
         const availability = await getDateAvailability(updateData.date, { excludeAppointmentId: appt.id, transaction, packageId: current.package_id });
         assertSlotAvailable(availability, updateData.time);
         await current.update(updateData, { transaction });
@@ -537,7 +551,24 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         }
       });
       await appt.reload();
-    } else await appt.update(updateData);
+    } else {
+      // All status requests use the same lock as check-in and booking allocation.
+      await sequelize.transaction(async transaction => {
+        await lockQueue(transaction);
+        const current = await Appointment.findByPk(appt.id,{transaction,lock:transaction.LOCK.UPDATE});
+        if (!current || current.status!==previousStatus || current.date!==appt.date || current.time!==appt.time) throw conflict('Appointment changed. Refresh and retry.');
+        if (targetStatus==='reschedule_requested' && req.user.role!=='admin') {
+          if (current.client_id!==req.user.id) throw conflict('Appointment ownership changed.');
+          const error=requestError(current) || newScheduleError(current,req.body.preferred_date,req.body.preferred_time);
+          if(error) throw conflict(error);
+          const available=await getDateAvailability(req.body.preferred_date,{excludeAppointmentId:current.id,packageId:current.package_id,transaction});
+          assertSlotAvailable(available,req.body.preferred_time);
+          // Preferred slot is NOT reserved. Original date/time stays unchanged until approval.
+        }
+        await current.update(updateData,{transaction});
+      });
+      await appt.reload();
+    }
 
     if (req.user.role !== 'admin') {
       const isCancel = targetStatus === 'cancellation_requested';
@@ -546,7 +577,9 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         `${req.user.name || 'A client'} requested ${isCancel ? 'cancellation' : 'rescheduling'} for ${appt.tracking_number}.`,
         'booking', appt.id, 'appointment',
       );
-    } else if (targetStatus && targetStatus !== previousStatus) {
+    } else if (previousStatus === 'reschedule_requested' && targetStatus === 'confirmed') {
+      await notify(appt.client_id,'Reschedule Request Denied','Your original appointment '+appt.tracking_number+' remains unchanged. Reason: '+cleanReason(req.body.reschedule_reason),'booking',appt.id,'appointment');
+    } else if (targetStatus && (targetStatus !== previousStatus || targetStatus === 'rescheduled')) {
       const messages = {
         confirmed: ['Booking Confirmed', `Your appointment ${appt.tracking_number} has been confirmed.`],
         cancelled: ['Booking Cancelled', `Your appointment ${appt.tracking_number} has been cancelled.`],
@@ -562,7 +595,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
       }
     }
 
-    await logActivity(req, 'APPOINTMENT_UPDATE', `Status: ${previousStatus} → ${appt.status}`, appt.id);
+    await logActivity(req, 'APPOINTMENT_UPDATE', 'Status: '+previousStatus+' → '+appt.status+(targetStatus==='rescheduled'?' | New schedule: '+appt.date+' '+appt.time+' | Reason: '+cleanReason(req.body.reschedule_reason):''), appt.id);
     const updated = await Appointment.findByPk(appt.id, { include: appointmentInclude });
 
     // Status updates are delivered through in-app notifications.

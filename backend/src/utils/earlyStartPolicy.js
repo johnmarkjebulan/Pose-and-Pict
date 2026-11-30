@@ -1,5 +1,5 @@
 const { scheduledTime } = require('./sessionSecurity');
-const { dateKeyInTimeZone, weekdayKey, isValidTime } = require('./dateTime');
+const { dateKeyInTimeZone, isValidTime } = require('./dateTime');
 const { sessionStartError } = require('./bookingQr');
 const { validDuration } = require('./schedulingPolicy');
 const RESERVED = new Set(['pending','confirmed','rescheduled','cancellation_requested','reschedule_requested','waiting','checked_in','now_serving']);
@@ -19,10 +19,8 @@ function earlySessionError({ appointment, role, requested, now, duration, settin
   const dayEnd = at('00:00') + 1440*minute;
   if (ready > dayEnd) return 'Early session and preparation must finish before midnight.';
   if (overrides.some(r=>r.blocked && r.time==='ALL_DAY')) return 'Studio is blocked for this date.';
-  const special = overrides.some(r=>!r.blocked && r.time===appointment.time);
-  const hours = settings.business_hours?.[weekdayKey(appointment.date)];
-  const regular = hours && !hours.closed && isValidTime(hours.open) && isValidTime(hours.close) && now>=at(hours.open) && end<=at(hours.close);
-  if (!special && !regular) return 'Early session must fit studio operating hours.';
+  // Explicit Admin early approval can override regular operating hours only.
+  // Whole-day blocks, blocked periods, other bookings and preparation remain enforced.
   const interval = Number(settings.slot_interval_minutes || 60)*minute;
   for (const row of overrides) {
     if (row.blocked && isValidTime(row.time)) {

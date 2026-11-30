@@ -1,4 +1,6 @@
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
+import { rescheduleDetails } from "../../utils/rescheduleDetails.mjs";
+import { studioToday } from "../../utils/date";
 import { useContentFade } from "../../utils/useContentFade";
 import PersonAvatar from "../../components/common/PersonAvatar";
 import { useState, useEffect } from "react";
@@ -42,6 +44,14 @@ export default function Appointments() {
   const [showRescheduleInput, setShowRescheduleInput] = useState(false);
   const [rescheduleSlots, setRescheduleSlots] = useState([]);
   const [rescheduleLoading, setRescheduleLoading] = useState(false);
+  const [rescheduleReason,setRescheduleReason]=useState("");
+  const [rescheduleError,setRescheduleError]=useState("");
+  function openReschedule(appt){
+    const p=appt.status==="reschedule_requested"?rescheduleDetails(appt.reschedule_reason):{};
+    setRescheduleReason("");setRescheduleError("");setRescheduleSlots([]);
+    setRescheduleData({date:p.preferred_date>=studioToday()?p.preferred_date:"",time:p.preferred_time||""});
+    setShowRescheduleInput(true);
+  }
 
   async function load() {
     setLoading(true);
@@ -73,17 +83,18 @@ export default function Appointments() {
       return;
     }
     let active = true;
-    setRescheduleLoading(true);
+    setRescheduleLoading(true);setRescheduleError("");setRescheduleSlots([]);
     availabilityApi.getDate(rescheduleData.date, selected?.id, selected?.package_id)
       .then((data) => {
         if (!active) return;
-        setRescheduleSlots((data.slots || []).filter((slot) => slot.available));
+        const slots=(data.slots||[]).filter(slot=>slot.available && !(rescheduleData.date===selected?.date && slot.time===String(selected?.time).slice(0,5)));
+        setRescheduleSlots(slots);
         setRescheduleData((current) => ({
           ...current,
-          time: (data.slots || []).some((slot) => slot.available && slot.time === current.time) ? current.time : "",
+          time: slots.some(slot=>slot.time===current.time) ? current.time : "",
         }));
       })
-      .catch(() => { if (active) setRescheduleSlots([]); })
+      .catch(err => { if (active) {setRescheduleSlots([]);setRescheduleError(err.message||"Unable to load available times.");} })
       .finally(() => { if (active) setRescheduleLoading(false); });
     return () => { active = false; };
   }, [showRescheduleInput, rescheduleData.date, selected?.id, selected?.package_id]);
@@ -109,13 +120,14 @@ export default function Appointments() {
   }
 
   async function handleApproveReschedule(appt) {
-    if (!rescheduleData.date || !rescheduleData.time) {
-      showToast("Please enter a new date and time", "error");
+    if (!rescheduleData.date || !rescheduleSlots.some(s=>s.time===rescheduleData.time) || rescheduleLoading || !rescheduleReason.trim()) {
+      showToast("Select an available new date and time and enter a reason.", "error");
       return;
     }
     await doAction(appt.id, "rescheduled", {
       date: rescheduleData.date,
       time: rescheduleData.time,
+      reschedule_reason: rescheduleReason,
     });
   }
 
@@ -174,22 +186,24 @@ export default function Appointments() {
             </button>
           </>
         )}
-        {s === "reschedule_requested" && (
+        {["confirmed","rescheduled","reschedule_requested"].includes(s) && (
           <>
+            {s==="reschedule_requested" && <div className="rounded-lg border border-amber-200 p-3 text-sm space-y-1"><p className="font-semibold">Customer reschedule request</p>{rescheduleDetails(appt.reschedule_reason).preferred_date && <p>Preferred: {rescheduleDetails(appt.reschedule_reason).preferred_date} · {formatTime12(rescheduleDetails(appt.reschedule_reason).preferred_time)} PHT</p>}<p className="break-words">Reason: {rescheduleDetails(appt.reschedule_reason).reason || "Not supplied"}</p>{rescheduleDetails(appt.reschedule_reason).late && <p className="text-amber-700">Short-notice request</p>}<p className="text-xs">Original slot is still reserved. Choose the preferred slot if available or agree on an alternative.</p></div>}
             {!showRescheduleInput ? (
               <button
-                onClick={() => setShowRescheduleInput(true)}
+                onClick={() => openReschedule(appt)}
                 className="w-full py-2 rounded bg-sky-600 text-white font-medium hover:bg-sky-700"
               >
-                Approve Reschedule
+                {s === "reschedule_requested" ? "Review Reschedule" : "Reschedule Appointment"}
               </button>
             ) : (
               <div className="flex flex-col gap-2">
                 <input
                   type="date"
+                  min={studioToday()}
                   value={rescheduleData.date}
                   onChange={(e) =>
-                    setRescheduleData((d) => ({ ...d, date: e.target.value }))
+                    (setRescheduleSlots([]),setRescheduleData({date:e.target.value,time:""}))
                   }
                   className="border rounded px-3 py-2 text-sm"
                 />
@@ -204,9 +218,12 @@ export default function Appointments() {
                     <option key={slot.time} value={slot.time}>{formatTime12(slot.time)} ({slot.remaining} left)</option>
                   ))}
                 </select>
+                {rescheduleError && <p role="alert" className="text-xs text-red-600">{rescheduleError}</p>}
+                {rescheduleData.date && !rescheduleLoading && !rescheduleError && !rescheduleSlots.length && <p className="text-xs text-gray-500">No available replacement times. Choose another date.</p>}
+                <label className="text-xs">Admin reason (required)<textarea value={rescheduleReason} maxLength={700} onChange={e=>setRescheduleReason(e.target.value)} rows={3} className="block w-full border rounded px-3 py-2 mt-1 text-sm" /></label>
                 <button
                   onClick={() => handleApproveReschedule(appt)}
-                  disabled={actionLoading}
+                  disabled={actionLoading || rescheduleLoading || !rescheduleReason.trim() || !rescheduleSlots.some(s=>s.time===rescheduleData.time)}
                   className="w-full py-2 rounded bg-sky-600 text-white font-medium hover:bg-sky-700 disabled:opacity-50"
                 >
                   Confirm New Schedule
@@ -219,13 +236,11 @@ export default function Appointments() {
                 </button>
               </div>
             )}
-            <button
-              onClick={() => doAction(appt.id, "confirmed")}
+            {s==="reschedule_requested" && <button
+              onClick={() => {const reason=window.prompt("Reason for denying the reschedule request (required):");if(reason?.trim())doAction(appt.id,"confirmed",{reschedule_reason:reason});}}
               disabled={actionLoading}
               className="w-full py-2 rounded bg-gray-600 text-white font-medium hover:bg-gray-700 disabled:opacity-50"
-            >
-              Deny Reschedule
-            </button>
+            >Deny Reschedule</button>}
           </>
         )}
         {(s === "checked_in" || s === "waiting") && (
