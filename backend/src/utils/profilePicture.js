@@ -39,7 +39,104 @@ function profileMime(buffer) {
   } else return null;
   return MIME[ext];
 }
+
+function createCloudProfileStore(bucket) {
+  const {
+    isMissingObject,
+    storageError
+  } = require('./cloudStorage');
+
+  function objectKey(id) {
+    profilePath(id);
+    return 'profile-pictures/' +
+      id.toLowerCase() + '.image';
+  }
+
+  return {
+    async get(id) {
+      const { data, error } = await bucket.download(
+        objectKey(id)
+      );
+
+      if (error) {
+        if (isMissingObject(error)) return null;
+        throw storageError();
+      }
+
+      const buffer = Buffer.from(
+        await data.arrayBuffer()
+      );
+
+      const mime = profileMime(buffer);
+
+      if (!mime) {
+        throw Object.assign(
+          new Error('Stored profile picture is invalid.'),
+          { status: 422 }
+        );
+      }
+
+      return 'data:' + mime + ';base64,' +
+        buffer.toString('base64');
+    },
+
+    async save(id, buffer, declaredMime) {
+      if (
+        Buffer.isBuffer(buffer) &&
+        buffer.length > MAX_PROFILE_BYTES
+      ) {
+        throw Object.assign(
+          new Error('Profile picture must be 5 MB or smaller.'),
+          { status: 413 }
+        );
+      }
+
+      const mime = profileMime(buffer);
+
+      if (!mime || mime !== declaredMime) {
+        throw Object.assign(
+          new Error('Upload a valid JPG, PNG, or WebP picture.'),
+          { status: 400 }
+        );
+      }
+
+      const { error } = await bucket.upload(
+        objectKey(id),
+        buffer,
+        {
+          contentType: mime,
+          upsert: true,
+          cacheControl: '0'
+        }
+      );
+
+      if (error) throw storageError();
+
+      return 'data:' + mime + ';base64,' +
+        buffer.toString('base64');
+    },
+
+    async remove(id) {
+      const { error } = await bucket.remove([
+        objectKey(id)
+      ]);
+
+      if (error && !isMissingObject(error)) {
+        throw storageError();
+      }
+    }
+  };
+}
+
 function createProfileStore(dir = PROFILE_DIR) {
+  if (
+    dir === PROFILE_DIR &&
+    process.env.STORAGE_DRIVER === 'supabase'
+  ) {
+    const { getCloudBucket } = require('./cloudStorage');
+    return createCloudProfileStore(getCloudBucket());
+  }
+
   return {
     async get(id) {
       let buffer;
@@ -67,4 +164,4 @@ function createProfileStore(dir = PROFILE_DIR) {
     },
   };
 }
-module.exports = { PROFILE_DIR, MAX_PROFILE_BYTES, profilePath, profileMime, createProfileStore };
+module.exports = { PROFILE_DIR, MAX_PROFILE_BYTES, profilePath, profileMime, createProfileStore, createCloudProfileStore };

@@ -10,7 +10,7 @@ const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { dateKeyInTimeZone, isValidDateKey } = require('../../utils/dateTime');
 const { logActivity } = require('../../utils/activityLog');
-const { PROOFS_DIR, MAX_PROOF_BYTES, imageExtension, safeLocalFile } = require('../../utils/paymentProof');
+const { PROOFS_DIR, MAX_PROOF_BYTES, imageExtension, safeLocalFile, safeCloudKey, getCloudProofStore } = require('../../utils/paymentProof');
 
 const SUBMISSION_STATUSES = ['payment_submitted', 'under_verification'];
 const FINAL_STATUSES = ['verified', 'rejected'];
@@ -124,7 +124,10 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
 
     let localFile = null;
     let localReference = null;
-    if (req.file) {
+    let cloudReference = null;
+    if (req.file && process.env.STORAGE_DRIVER === 'supabase') {
+      cloudReference = await getCloudProofStore().save(req.file.buffer);
+    } else if (req.file) {
       await fs.promises.mkdir(PROOFS_DIR, { recursive: true });
       const name = `${crypto.randomUUID()}${extension}`;
       localFile = path.join(PROOFS_DIR, name);
@@ -141,7 +144,7 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
       type,
       reference_number: cleanReference,
       payment_date: cleanDate,
-      proof_url: localReference,
+      proof_url: cloudReference || localReference,
       proof_filename: String(req.file.originalname || '').trim().slice(0, 255) || null,
       proof_data: null,
       status: 'payment_submitted',
@@ -149,6 +152,12 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
       });
     } catch (err) {
       if (localFile) await fs.promises.unlink(localFile).catch(() => {});
+
+      if (cloudReference) {
+        await getCloudProofStore().remove(cloudReference).catch(() => {
+          console.error('Cloud receipt cleanup failed');
+        });
+      }
       throw err;
     }
 
@@ -172,6 +181,18 @@ router.get('/:id/proof', authenticate, async (req, res, next) => {
     }
     res.set('Cache-Control', 'private, no-store');
     res.set('X-Content-Type-Options', 'nosniff');
+    if (safeCloudKey(payment.proof_url)) {
+      const receipt = await getCloudProofStore().get(payment.proof_url);
+
+      if (!receipt) {
+        return res.status(404).json({
+          error: 'Payment receipt not found'
+        });
+      }
+
+      return res.type(receipt.mime).send(receipt.buffer);
+    }
+
     const localPath = safeLocalFile(payment.proof_url);
     if (localPath) {
       return res.sendFile(localPath, (err) => {

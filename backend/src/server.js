@@ -68,7 +68,17 @@ sequelize.authenticate()
       checkTimedNotifications().catch((err) => console.error('Timed notification check failed:', err.message));
     }, 30 * 1000).unref();
     // Local-only backend: phones access /api through the Wi-Fi-bound Vite proxy.
-    const httpServer = app.listen(PORT, '127.0.0.1', () => console.log(`Pose and Pics Photography Studio API → http://127.0.0.1:${PORT}`));
+    const isRenderProduction =
+      process.env.NODE_ENV === 'production' &&
+      process.env.DEPLOY_TARGET === 'render';
+
+    const onListening = () => {
+      console.log(`Pose and Pics API running on port ${PORT}`);
+    };
+
+    const httpServer = isRenderProduction
+      ? app.listen(PORT, '0.0.0.0', onListening)
+      : app.listen(PORT, '127.0.0.1', onListening);
     httpServer.on('error', (err) => {
       if (err.code === 'EADDRINUSE') {
         console.error(`\nPort ${PORT} is already in use. Another backend may already be running.`);

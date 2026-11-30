@@ -16,4 +16,127 @@ function safeLocalFile(value) {
   return match ? path.join(PROOFS_DIR, match[1]) : null;
 }
 
-module.exports = { PROOFS_DIR, MAX_PROOF_BYTES, imageExtension, safeLocalFile };
+
+const RECEIPT_MIME = {
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp'
+};
+
+function safeCloudKey(value) {
+  const match = /^cloud:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|png|webp))$/i.exec(String(value || ''));
+
+  return match
+    ? 'payment-proofs/' + match[1]
+    : null;
+}
+
+function createCloudProofStore(bucket) {
+  const {
+    isMissingObject,
+    storageError
+  } = require('./cloudStorage');
+
+  function requireKey(reference) {
+    const key = safeCloudKey(reference);
+
+    if (!key) {
+      throw Object.assign(
+        new Error('Invalid receipt reference'),
+        { status: 400 }
+      );
+    }
+
+    return key;
+  }
+
+  return {
+    async save(buffer) {
+      const extension = imageExtension(buffer);
+
+      if (!extension) {
+        throw Object.assign(
+          new Error('Invalid payment proof image'),
+          { status: 400 }
+        );
+      }
+
+      if (buffer.length > MAX_PROOF_BYTES) {
+        throw Object.assign(
+          new Error('Payment proof must be 5 MB or smaller'),
+          { status: 413 }
+        );
+      }
+
+      const name = require('node:crypto').randomUUID() + extension;
+      const reference = 'cloud:' + name;
+
+      const { error } = await bucket.upload(
+        requireKey(reference),
+        buffer,
+        {
+          contentType: RECEIPT_MIME[extension],
+          upsert: false,
+          cacheControl: '0'
+        }
+      );
+
+      if (error) throw storageError();
+
+      return reference;
+    },
+
+    async get(reference) {
+      const key = requireKey(reference);
+
+      const { data, error } = await bucket.download(key);
+
+      if (error) {
+        if (isMissingObject(error)) return null;
+        throw storageError();
+      }
+
+      const buffer = Buffer.from(
+        await data.arrayBuffer()
+      );
+
+      const extension = imageExtension(buffer);
+
+      if (
+        !extension ||
+        !key.endsWith(extension) ||
+        buffer.length > MAX_PROOF_BYTES
+      ) {
+        throw Object.assign(
+          new Error('Stored receipt is invalid'),
+          { status: 422 }
+        );
+      }
+
+      return {
+        buffer,
+        mime: RECEIPT_MIME[extension]
+      };
+    },
+
+    async remove(reference) {
+      const { error } = await bucket.remove([
+        requireKey(reference)
+      ]);
+
+      if (error && !isMissingObject(error)) {
+        throw storageError();
+      }
+    }
+  };
+}
+
+function getCloudProofStore() {
+  const { getCloudBucket } = require('./cloudStorage');
+
+  return createCloudProofStore(
+    getCloudBucket()
+  );
+}
+
+module.exports = { PROOFS_DIR, MAX_PROOF_BYTES, imageExtension, safeLocalFile, safeCloudKey, createCloudProofStore, getCloudProofStore };

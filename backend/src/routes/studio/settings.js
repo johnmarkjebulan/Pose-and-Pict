@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const multer = require('multer');
 const { imageExtension } = require('../../utils/paymentProof');
-const { getCurrentQrPath, saveOfficialQr } = require('../../utils/studioPaymentQr');
+const { getCurrentQrPath, saveOfficialQr, getCloudOfficialQr } = require('../../utils/studioPaymentQr');
 const studioQrUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('qr');
 
 const { StudioSettings } = require('../../models');
@@ -82,7 +82,27 @@ async function getOrCreate() {
 
 
 // Display the studio's actual bank/e-wallet-issued QR image (not a fake QR of a phone number).
-router.get('/payment-qr', (req, res, next) => {
+router.get('/payment-qr', async (req, res, next) => {
+  if (process.env.STORAGE_DRIVER === 'supabase') {
+    try {
+      const qr = await getCloudOfficialQr();
+
+      if (!qr) {
+        return res.status(404).json({
+          error: 'The studio has not uploaded its official payment QR yet.'
+        });
+      }
+
+      res.set('Cache-Control', 'no-store');
+      res.set('X-Content-Type-Options', 'nosniff');
+
+      return res.type(qr.mime).send(qr.buffer);
+
+    } catch (error) {
+      return next(error);
+    }
+  }
+
   const filename = getCurrentQrPath();
   if (!filename) return res.status(404).json({ error: 'The studio has not uploaded its official payment QR yet.' });
   res.set('Cache-Control', 'no-store');

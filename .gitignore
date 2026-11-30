@@ -50,3 +50,5 @@ frontend/certs/
 *.key
 *.zip
 *.dump
+
+/backend/.env.cloud
