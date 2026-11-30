@@ -1,4 +1,5 @@
 import EditableTime from "../../components/common/EditableTime";
+import { slotStatus } from "../../utils/scheduleStatus.mjs";
 import {parseTypedTime} from "../../utils/smartInputs.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
@@ -7,16 +8,6 @@ import { useToast } from "../../contexts/ToastContext";
 import { availabilityApi, schedulesApi } from "../../services/api";
 import { studioToday } from "../../utils/date";
 
-function slotStatus(slot) {
-  if (slot.blocked) return { label: "Blocked", color: "text-red-600 bg-red-50 border-red-200" };
-  if (slot.reason === "Past time") return { label: "Past", color: "text-gray-500 bg-gray-50 border-gray-200" };
-  if (slot.reason && !["Slot capacity reached", "Daily capacity reached"].includes(slot.reason)) return { label: slot.reason, color: "text-gray-600 bg-gray-50 border-gray-200" };
-  if (slot.remaining <= 0) return { label: "Full", color: "text-red-600 bg-red-50 border-red-200" };
-  if (slot.remaining < slot.capacity) {
-    return { label: "Limited", color: "text-amber-700 bg-amber-50 border-amber-200" };
-  }
-  return { label: "Available", color: "text-emerald-700 bg-emerald-50 border-emerald-200" };
-}
 
 export default function AdminSchedules() {
   const { toast } = useToast();
@@ -176,7 +167,7 @@ export default function AdminSchedules() {
       <div className="mb-6 sm:mb-8">
         <h1 className="font-display text-2xl font-semibold text-gray-900">Booking Calendar</h1>
         <p className="text-gray-500 text-sm mt-1">
-          One reservation per start time. Availability uses the shortest active package; longer packages may need more time.
+          One reservation per start time. Availability uses the shortest active package; longer packages may need more time. Completed bookings still count toward the daily capacity.
         </p>
       </div>
 
@@ -243,11 +234,11 @@ export default function AdminSchedules() {
             <p className="text-xl font-semibold text-gray-900 mt-1">{availability.daily_capacity}</p>
           </div>
           <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs text-gray-500">Active Bookings</p>
+            <p className="text-xs text-gray-500">Bookings Counted</p>
             <p className="text-xl font-semibold text-gray-900 mt-1">{availability.daily_booked}</p>
           </div>
           <div className="bg-white border border-gray-200 rounded-xl p-4">
-            <p className="text-xs text-gray-500">Remaining Today</p>
+            <p className="text-xs text-gray-500">Remaining Daily Capacity</p>
             <p className="text-xl font-semibold text-gray-900 mt-1">{availability.daily_remaining}</p>
           </div>
         </div>
