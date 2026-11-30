@@ -1,3 +1,4 @@
+import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import PersonAvatar from "../../components/common/PersonAvatar";
 import { useState, useEffect } from "react";
@@ -200,7 +201,7 @@ export default function Appointments() {
                 >
                   <option value="">{rescheduleLoading ? "Loading times…" : "Select available time"}</option>
                   {rescheduleSlots.map((slot) => (
-                    <option key={slot.time} value={slot.time}>{slot.time} ({slot.remaining} left)</option>
+                    <option key={slot.time} value={slot.time}>{formatTime12(slot.time)} ({slot.remaining} left)</option>
                   ))}
                 </select>
                 <button
@@ -315,7 +316,7 @@ export default function Appointments() {
                       {appt.date || "—"}
                     </td>
                     <td className="px-3 py-3 text-gray-700">
-                      {appt.time || "—"}
+                      {formatTime12(appt.time) || "—"}
                     </td>
                     <td className="px-3 py-3 text-center text-gray-700">
                       {appt.num_people ?? "—"}
@@ -391,7 +392,7 @@ export default function Appointments() {
                   <div className="text-xs text-gray-400 uppercase font-semibold mb-1">
                     Time
                   </div>
-                  <div>{selected.time || "—"}</div>
+                  <div>{formatTime12(selected.time) || "—"}</div>
                 </div>
               </div>
 

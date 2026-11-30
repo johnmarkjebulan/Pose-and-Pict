@@ -1,3 +1,4 @@
+import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import { createPortal } from "react-dom";
 import { PaymentStep } from "./Book";
@@ -64,7 +65,7 @@ function BookingCard({ appt, onPayment, rejected }) {
           </div>
           <div className="bg-gray-50 rounded-xl p-3">
             <p className="text-gray-400 text-xs mb-0.5">Time</p>
-            <p className="text-gray-900 text-sm font-medium font-mono">{appt.time}</p>
+            <p className="text-gray-900 text-sm font-medium font-mono">{formatTime12(appt.time)}</p>
           </div>
           <div className="bg-gray-50 rounded-xl p-3">
             <p className="text-gray-400 text-xs mb-0.5">People</p>

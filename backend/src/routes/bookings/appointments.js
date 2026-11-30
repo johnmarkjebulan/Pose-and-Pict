@@ -11,11 +11,15 @@ const {
   Notification,
   ActivityLog,
   StudioSettings,
+  Schedule,
 } = require('../../models');
 const { authenticate, requireAdmin, requireStaffOrAdmin } = require('../../middleware/auth');
 const { parseBookingQR, withClientQR, checkInError, sessionStartError } = require('../../utils/bookingQr');
 const { arrivalError, earlyStartError, identityError, staffActionError } = require('../../utils/sessionSecurity');
-const { nextEligibleBooking } = require('../../utils/schedulingPolicy');
+const { nextEligibleBooking, validDuration } = require('../../utils/schedulingPolicy');
+const { scheduledTime } = require('../../utils/sessionSecurity');
+const { earlySessionError } = require('../../utils/earlyStartPolicy');
+const { normalizeSettings } = require('../../utils/availabilityCore');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { dateKeyInTimeZone, hoursUntilAppointment, isValidDateKey } = require('../../utils/dateTime');
 const { getDateAvailability, assertSlotAvailable } = require('../../utils/availability');
@@ -246,15 +250,17 @@ router.patch('/:id/assigned-staff', authenticate, requireAdmin, async (req, res,
 // POST /api/appointments/:id/session/start — explicit operator confirmation.
 // Row lock prevents double-start from simultaneous Admin/Staff devices.
 async function startSession(req, res, next) {
+  let usedEarlyStart = false;
   try {
     await autoCompleteDueSessions();
     const result = await sequelize.transaction(async (transaction) => {
       await lockQueue(transaction);
       const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!appt) { const e = new Error('Booking not found.'); e.status = 404; throw e; }
-      const error =
-        sessionStartError(appt, dateKeyInTimeZone()) ||
-        earlyStartError(appt);
+      const earlyRequested = req.body?.early_start === true;
+      if (earlyRequested && req.user.role !== 'admin') { const e = new Error('Only an Admin may start early.'); e.status = 403; throw e; }
+      const error = sessionStartError(appt, dateKeyInTimeZone()) ||
+        (earlyRequested ? null : earlyStartError(appt));
       if (error) { const e = new Error(error); e.status = 409; throw e; }
       if (req.user.role === "staff") {
         const workflow = await PhotoWorkflow.findByPk(
@@ -279,9 +285,23 @@ async function startSession(req, res, next) {
       const waitingRows = await Appointment.findAll({ where: { date: appt.date, status: { [Op.in]: ['waiting','checked_in'] } }, transaction, lock: transaction.LOCK.UPDATE });
       const first = nextEligibleBooking(waitingRows);
       if (first && first.id !== appt.id) throw conflict('Start the next eligible client by appointment schedule and arrival order first.');
-      const startedAt = new Date();
       const pkg = await Package.findByPk(appt.package_id, { transaction, attributes: ['duration'] });
-      const durationMinutes = Math.max(1, Number(pkg?.duration || 60));
+      if (!validDuration(pkg?.duration)) throw conflict('Package duration is unavailable.');
+      const durationMinutes = Number(pkg.duration);
+      // Same singleton queue lock as bookings and rescheduling. Do not change booked time.
+      const settings = normalizeSettings(await StudioSettings.findByPk(1, { transaction }));
+      const reservations = earlyRequested ? await Appointment.findAll({ where: { [Op.or]: [{date:appt.date},{status:'completed',service_end_at:{[Op.gte]:new Date(Date.now()-15*60000)}}] }, transaction, lock:transaction.LOCK.UPDATE }) : [];
+      const overrides = earlyRequested ? await Schedule.findAll({ where:{date:appt.date},transaction,lock:transaction.LOCK.UPDATE }) : [];
+      const startedAt = new Date();
+      if (startedAt.getTime() < scheduledTime(appt)) {
+        const earlyError = earlySessionError({appointment:appt,role:req.user.role,requested:earlyRequested,now:startedAt.getTime(),duration:durationMinutes,settings,reservations,overrides});
+        if (earlyError) throw conflict(earlyError);
+        usedEarlyStart = true;
+      }
+      const finalError = sessionStartError(appt,dateKeyInTimeZone(startedAt));
+      if (finalError) throw conflict(finalError);
+      const next = nextEligibleBooking(waitingRows,startedAt.getTime());
+      if (next && next.id !== appt.id) throw conflict('Start the next eligible client first.');
       const queue = appt.queue_number || await generateQueueNumber(appt.date, transaction);
       await appt.update({
         status: 'now_serving', queue_number: queue,
@@ -297,7 +317,7 @@ async function startSession(req, res, next) {
     });
     await notify(result.client_id, 'Ongoing Session', `Your photo session ${result.tracking_number} has started.`, 'booking', result.id, 'appointment');
     await notifyAdmins('Photo Session Started', `${req.user.name || 'A team member'} started ${result.tracking_number}.`, 'booking', result.id, 'appointment');
-    await logActivity(req, 'SESSION_STARTED', `Started photography session ${result.tracking_number}`, result.id);
+    await logActivity(req, 'SESSION_STARTED', `Started photography session ${result.tracking_number}${usedEarlyStart ? ' (Admin early-start override)' : ''}`, result.id);
     res.json({ appointment: await Appointment.findByPk(result.id, { include: appointmentInclude }) });
   } catch (err) { next(err); }
 }

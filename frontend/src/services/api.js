@@ -174,7 +174,7 @@ export const appointmentsApi = {
   findByTracking: (tn) => req('GET', `/appointments/tracking/${encodeURIComponent(tn)}`).then((r) => normalizeAppointment(r.appointment)),
   scan: (payload) => req('POST', '/appointments/scan', payload).then((r) => ({ appointment: normalizeAppointment(r.appointment), method: r.method })),
   checkIn: (id, method = "manual", identityVerified = false) => req("POST", `/appointments/${encodeURIComponent(id)}/check-in`, { method, identity_verified: identityVerified }).then(r => normalizeAppointment(r.appointment)),
-  startSession: (id, method = 'qr') => req('POST', `/appointments/${encodeURIComponent(id)}/session/start`, { method }).then((r) => normalizeAppointment(r.appointment)),
+  startSession: (id, method = 'qr', earlyStart = false) => req('POST', `/appointments/${encodeURIComponent(id)}/session/start`, { method, early_start: earlyStart === true }).then((r) => normalizeAppointment(r.appointment)),
   completeSession: (id, method = 'qr') => req('POST', `/appointments/${encodeURIComponent(id)}/session/complete`, { method }).then((r) => normalizeAppointment(r.appointment)),
   scanHistory: (id) => req('GET', `/appointments/${encodeURIComponent(id)}/scan-history`).then((r) => r.scans || []),
   create: (data) => req('POST', '/appointments', data).then((r) => normalizeAppointment(r.appointment)),

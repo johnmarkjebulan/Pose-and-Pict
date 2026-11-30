@@ -1,3 +1,4 @@
+import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
 import PackagePager, { usePackagePage } from "../../components/common/PackagePager";
 import { packagePhoto } from "../../utils/catalogMedia";
@@ -260,7 +261,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, 
                 return (
                   <button type="button" key={slot.time} disabled={!slot.available} onClick={() => onSelectTime(slot.time)}
                     className={`min-h-[52px] px-3 py-2 rounded-xl border-2 text-sm text-center transition-all font-semibold ${isSel ? "border-gray-900 bg-gray-900 text-white" : slot.available ? "border-gray-200 bg-white hover:border-gray-400 text-gray-800" : "border-gray-100 bg-gray-50 text-gray-300 cursor-not-allowed"}`}>
-                    <span className="block">{slot.time}</span>
+                    <span className="block">{formatTime12(slot.time)}</span>
                     <span className={`block text-[10px] mt-0.5 ${isSel ? "text-white/70" : slot.available ? "text-gray-400" : "text-gray-300"}`}>
                       {slot.blocked ? "Blocked" : slot.available ? `${slot.remaining} left` : (slot.reason || "Full")}
                     </span>
@@ -423,11 +424,11 @@ function SummaryStep({ pkg, selectedDate, selectedTime, numPeople, specialReques
       <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
         <div className="bg-gray-50 border-b border-gray-200 px-5 py-3.5">
           <div className="text-gray-900 font-semibold">{pkg.name}</div>
-          <div className="text-gray-500 text-sm">{dateDisplay} · {selectedTime}</div>
+          <div className="text-gray-500 text-sm">{dateDisplay} · {formatTime12(selectedTime)}</div>
         </div>
         <div className="px-5 py-4 flex flex-col gap-3 text-sm">
           <SummaryRow label="Date" value={dateDisplay} />
-          <SummaryRow label="Time" value={selectedTime} />
+          <SummaryRow label="Time" value={formatTime12(selectedTime)} />
           <SummaryRow label="People" value={`${numPeople} person${numPeople !== 1 ? "s" : ""}`} />
           {specialRequests && <SummaryRow label="Special Requests" value={specialRequests} />}
         </div>
@@ -667,7 +668,7 @@ function ConfirmationStep({ appt }) {
         <div className="text-gray-500 text-xs uppercase tracking-wider mb-2">Tracking Number</div>
         <div className="tracking-number text-xl font-bold text-gray-900 mb-4">{appt.tracking_number}</div>
         <div className="text-gray-500 text-sm mb-1">{dateDisplay}</div>
-        <div className="text-gray-500 text-sm">{appt.time}</div>
+        <div className="text-gray-500 text-sm">{formatTime12(appt.time)}</div>
       </div>
 
       <div className="bg-white border border-gray-200 rounded-2xl p-4 flex flex-col items-center gap-3">

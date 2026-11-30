@@ -21,6 +21,7 @@ export function scheduleTiming(appointment, now = Date.now(), role = "customer")
     checkinSeconds: valid ? Math.max(0, Math.ceil((opens-now)/1000)) : 0,
     startSeconds: valid ? Math.max(0, Math.ceil((scheduled-now)/1000)) : 0,
     canCheckIn: confirmed && valid && paid && sameDay && (role === "admin" || (!before && !late)),
+    canStartEarly: role === "admin" && waiting && valid && paid && sameDay && now < scheduled,
     canStartTime: waiting && valid && paid && sameDay && now >= scheduled };
 }
 export function formatCountdown(seconds) {

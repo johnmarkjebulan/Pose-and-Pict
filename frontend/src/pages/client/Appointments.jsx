@@ -1,3 +1,4 @@
+import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import SessionStatus from "../../components/common/SessionStatus";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -139,7 +140,7 @@ export default function ClientAppointments() {
               <p className="text-gray-900 font-semibold">
                 {new Date(appt.date + "T12:00:00").toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
               </p>
-              <p className="text-gray-400 text-xs font-mono mt-0.5">{appt.time}</p>
+              <p className="text-gray-400 text-xs font-mono mt-0.5">{formatTime12(appt.time)}</p>
             </div>
             <div>
               <p className="text-gray-400 text-xs uppercase tracking-wider mb-2">Guests</p>
