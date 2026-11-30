@@ -29,7 +29,8 @@ const { canAdminTransition, canClientRequest } = require('../../utils/appointmen
 const { noShowError } = require('../../utils/studioIntegrity');
 const { canAssignStaff, overlappingAssignment, RESERVED } = require('../../utils/staffAssignment');
 const { autoCompleteDueSessions } = require('../../services/appointmentLifecycle');
-const {sweepUnpaidBookings,paymentRows}=require('../../services/unpaidBookingLifecycle');
+const {sweepUnpaidBookings,paymentRows,clientDeadlineMap}=require('../../services/unpaidBookingLifecycle');
+const {lateSessionError,pendingProof}=require('../../utils/studioReliability');
 const {paymentProtection,REVIEW}=require('../../utils/finalBookingPolicy');
 const { PROCESSING, RELEASED, releaseError } = require('../../utils/photoReleasePolicy');
 const { workload, handoffError, startWorkloadError, releaseWorkloadError } = require('../../utils/operatorWorkload');
@@ -92,6 +93,14 @@ const appointmentInclude = [
     include: [{ model: User, as: 'photographer', attributes: ['id', 'name', 'is_active'] }] },
 ];
 
+async function clientPayloads(rows,role){
+  const payloads=rows.map(a=>withClientQR(a,role));
+  if(role!=='client')return payloads;
+  // Enrich the response without turning a committed booking into an apparent failure.
+  try{const deadlines=await clientDeadlineMap(rows),now=new Date().toISOString();return payloads.map(a=>({...a,payment_deadline_at:deadlines.get(a.id)||null,server_now:now}));}
+  catch(error){console.error('Payment deadline lookup failed:',error.message);return payloads;}
+}
+async function appointmentPayload(row,role){return (await clientPayloads([row],role))[0];}
 // GET /api/appointments — admin: all; client: own
 router.get('/', authenticate, async (req, res, next) => {
   try {
@@ -105,7 +114,7 @@ router.get('/', authenticate, async (req, res, next) => {
       include: appointmentInclude,
       order: [['date', 'DESC'], ['time', 'ASC']],
     });
-    res.json({ appointments: appointments.map((a) => withClientQR(a, req.user.role)) });
+    res.json({ appointments: await clientPayloads(appointments, req.user.role) });
   } catch (err) { next(err); }
 });
 
@@ -118,7 +127,7 @@ router.get('/tracking/:tn', authenticate, requireStaffOrAdmin, async (req, res, 
       include: appointmentInclude,
     });
     if (!appt) return res.status(404).json({ error: 'Tracking number not found' });
-    res.json({ appointment: withClientQR(appt, req.user.role) });
+    res.json({ appointment: await appointmentPayload(appt, req.user.role) });
   } catch (err) { next(err); }
 });
 
@@ -357,8 +366,8 @@ async function startSession(req, res, next) {
       const durationMinutes = Number(pkg.duration);
       // Same singleton queue lock as bookings and rescheduling. Do not change booked time.
       const settings = normalizeSettings(await StudioSettings.findByPk(1, { transaction }));
-      const reservations = earlyRequested ? await Appointment.findAll({ where: { [Op.or]: [{date:appt.date},{status:'completed',service_end_at:{[Op.gte]:new Date(Date.now()-15*60000)}}] }, transaction, lock:transaction.LOCK.UPDATE }) : [];
-      const overrides = earlyRequested ? await Schedule.findAll({ where:{date:appt.date},transaction,lock:transaction.LOCK.UPDATE }) : [];
+      const reservations = await Appointment.findAll({ where: { [Op.or]: [{date:appt.date},{status:'completed',service_end_at:{[Op.gte]:new Date(Date.now()-15*60000)}}] }, transaction, lock:transaction.LOCK.UPDATE });
+      const overrides = await Schedule.findAll({ where:{date:appt.date},transaction,lock:transaction.LOCK.UPDATE });
       const completed=await recentCompleted(transaction);
       const startedAt = new Date();
       const prep=preparationDecision(completed,settings,startedAt.getTime(),req.user.role,preparationToken);
@@ -368,6 +377,12 @@ async function startSession(req, res, next) {
         const earlyError = earlySessionError({appointment:appt,role:req.user.role,requested:earlyRequested,now:startedAt.getTime(),duration:durationMinutes,settings,reservations,overrides,preparationToken});
         if (earlyError) throw conflict(earlyError);
         usedEarlyStart = true;
+      } else {
+        const packages=await Package.findAll({where:{id:{[Op.in]:[...new Set(reservations.map(r=>r.package_id).filter(Boolean))]}},attributes:['id','duration'],transaction});
+        const durations=new Map(packages.map(p=>[p.id,p.duration]));
+        const plain=reservations.map(r=>({...r.toJSON(),package:{duration:durations.get(r.package_id)}}));
+        const lateError=lateSessionError({appointment:appt,now:startedAt.getTime(),duration:durationMinutes,settings,reservations:plain,overrides});
+        if(lateError)throw conflict(lateError);
       }
       const finalError = sessionStartError(appt,dateKeyInTimeZone(startedAt));
       if (finalError) throw conflict(finalError);
@@ -462,12 +477,13 @@ router.post('/:id/photos/release', authenticate, requireStaffOrAdmin, async (req
 router.get('/:id', authenticate, async (req, res, next) => {
   try {
     await autoCompleteDueSessions();
+    await sweepUnpaidBookings();
     const appt = await Appointment.findByPk(req.params.id, { include: appointmentInclude });
     if (!appt) return res.status(404).json({ error: 'Appointment not found' });
     if (!['admin', 'staff'].includes(req.user.role) && appt.client_id !== req.user.id) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    res.json({ appointment: withClientQR(appt, req.user.role) });
+    res.json({ appointment: await appointmentPayload(appt, req.user.role) });
   } catch (err) { next(err); }
 });
 
@@ -542,7 +558,7 @@ router.post('/', authenticate, async (req, res, next) => {
     await logActivity(req, 'APPOINTMENT_CREATE', `Created ${created.tracking_number}`, created.id);
     const appt = await Appointment.findByPk(created.id, { include: appointmentInclude });
     // Booking details and QR check-in are available in the client portal.
-    res.status(201).json({ appointment: withClientQR(appt, req.user.role) });
+    res.status(201).json({ appointment: await appointmentPayload(appt, req.user.role) });
   } catch (err) {
     if (err.name === 'SequelizeUniqueConstraintError') err.status = 409;
     next(err);
@@ -659,6 +675,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
           const settings=await StudioSettings.findByPk(1,{transaction});
           const error=noShowError(current,settings?.grace_period_minutes);
           if(error)throw conflict(error);
+          if(pendingProof(current,await paymentRows(current.id,transaction)))throw conflict('Review the submitted payment proof before marking No Show.');
         }
         if(targetStatus==='cancellation_requested'&&req.user.role!=='admin'){
           if(current.client_id!==req.user.id||!canClientRequest(current.status,targetStatus))throw conflict('Booking changed. Refresh and retry.');
@@ -721,7 +738,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
     const updated = await Appointment.findByPk(appt.id, { include: appointmentInclude });
 
     // Status updates are delivered through in-app notifications.
-    res.json({ appointment: withClientQR(updated, req.user.role) });
+    res.json({ appointment: await appointmentPayload(updated, req.user.role) });
   } catch (err) { next(err); }
 });
 

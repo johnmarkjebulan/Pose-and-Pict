@@ -1,6 +1,6 @@
 const HOLD_MS=30*60000;
 const ROLLOUT_AT=null; // supplied from persisted studio settings, never from the client clock
-const ELIGIBLE=['pending','confirmed','rescheduled'];
+const ELIGIBLE=['pending','confirmed','rescheduled','reschedule_requested'];
 const REVIEW=['payment_submitted','under_verification'];
 const stamp=v=>v==null?NaN:new Date(v).getTime();
 function paymentProtection(a,rows){

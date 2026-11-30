@@ -7,6 +7,7 @@ const { Op, where, fn, col } = require('sequelize');
 const { lockStudio, problem, paymentTotals } = require('../../utils/studioIntegrity');
 const { isFullSettlement } = require('../../utils/fullPayment');
 const {expired}=require('../../utils/finalBookingPolicy');
+const {terminalPaymentError}=require('../../utils/studioReliability');
 const {paymentRows,sweepUnpaidBookings,getRollout}=require('../../services/unpaidBookingLifecycle');
 const { sequelize, StudioSettings, Payment, Appointment, Package, User, Notification } = require('../../models');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
@@ -231,6 +232,7 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
 
     const appt = await Appointment.findByPk(payment.appointment_id,{transaction,lock:transaction.LOCK.UPDATE});
     if (!appt) throw problem('The related appointment no longer exists',409);
+    const terminalError=terminalPaymentError(appt,status);if(terminalError)throw problem(terminalError);
 
     if (status === 'verified') {
       const otherVerified = Number(await Payment.sum('amount', {

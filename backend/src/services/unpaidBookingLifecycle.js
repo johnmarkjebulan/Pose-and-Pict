@@ -43,4 +43,14 @@ async function sweepUnpaidBookings(now=Date.now()){
     return count;
   });
 }
-module.exports={sweepUnpaidBookings,paymentRows,getRollout};
+// Batch-read proof history only for eligible client rows; expose deadline, not private proof metadata.
+async function clientDeadlineMap(rows){
+ const eligible=rows.filter(a=>ELIGIBLE.includes(a.status)&&!a.checked_in_at&&Number(a.amount_paid)===0&&['payment_required','rejected'].includes(a.payment_status));
+ const result=new Map();if(!eligible.length)return result;
+ const rollout=await getRollout();if(!rollout)return result;
+ const proofs=await Payment.findAll({where:{appointment_id:{[Op.in]:eligible.map(a=>a.id)}},attributes:['appointment_id','status','verified_at']});
+ const byId=new Map();for(const p of proofs){if(!byId.has(p.appointment_id))byId.set(p.appointment_id,[]);byId.get(p.appointment_id).push(p);}
+ for(const a of eligible){const deadline=holdDeadline(a,byId.get(a.id)||[],rollout);if(deadline!==null)result.set(a.id,new Date(deadline).toISOString());}
+ return result;
+}
+module.exports={sweepUnpaidBookings,paymentRows,getRollout,clientDeadlineMap};

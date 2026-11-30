@@ -1,3 +1,4 @@
+import PaymentDeadline from '../../components/common/PaymentDeadline';
 import {numberValue} from "../../utils/smartInputs.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import { useContentFade } from "../../utils/useContentFade";
@@ -522,6 +523,7 @@ export function PaymentStep({ appt, settings, onComplete }) {
     <div className="flex flex-col gap-6">
       <div>
         <h2 className="text-lg font-semibold text-gray-900 mb-1">Pay in Full</h2>
+        <PaymentDeadline appointment={appt}/>
         <p className="text-gray-500 text-sm">
           Use the studio's verified payment QR image or official payment details, then upload the transaction screenshot.
         </p>

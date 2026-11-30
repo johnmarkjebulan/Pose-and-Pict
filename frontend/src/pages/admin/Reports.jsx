@@ -72,11 +72,11 @@ export default function Reports({initialRange={}}) {
     try {
       const [appointments, payments, clients, packages, feedback] =
         await Promise.all([
-          appointmentsApi.getAll(),
-          paymentsApi.getAll(),
-          usersApi.getAll("client"),
-          packagesApi.getAll(true),
-          feedbackApi.getAll(),
+          ['appointments','revenue'].includes(reportType)?appointmentsApi.getAll():Promise.resolve([]),
+          ['payments','revenue'].includes(reportType)?paymentsApi.getAll():Promise.resolve([]),
+          ['appointments','revenue','payments','clients','feedback'].includes(reportType)?usersApi.getAll("client"):Promise.resolve([]),
+          ['appointments','revenue','packages'].includes(reportType)?packagesApi.getAll(true):Promise.resolve([]),
+          reportType==='feedback'?feedbackApi.getAll():Promise.resolve([]),
         ]);
 
       const clientMap = Object.fromEntries(
@@ -166,7 +166,7 @@ export default function Reports({initialRange={}}) {
           ];
         });
         csv = buildCsv(data, headers);
-        const totalRevenue = rows.reduce((sum, p) => sum + (p.amount || 0), 0);
+        const totalRevenue = rows.reduce((sum, p) => sum + Math.round(Number(p.amount || 0)*100), 0)/100;
         stats = {
           verifiedPayments: rows.length,
           totalRevenue: `₱${totalRevenue.toLocaleString()}`,
@@ -192,7 +192,7 @@ export default function Reports({initialRange={}}) {
           p.created_at,
         ]);
         csv = buildCsv(data, headers);
-        const totalAmount = rows.reduce((sum, p) => sum + (p.amount || 0), 0);
+        const totalAmount = rows.reduce((sum, p) => sum + Math.round(Number(p.amount || 0)*100), 0)/100;
         stats = {
           totalPayments: rows.length,
           totalAmount: `₱${totalAmount.toLocaleString()}`,

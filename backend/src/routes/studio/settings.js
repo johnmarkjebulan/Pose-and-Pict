@@ -4,7 +4,11 @@ const { imageExtension } = require('../../utils/paymentProof');
 const { getCurrentQrPath, saveOfficialQr, getCloudOfficialQr } = require('../../utils/studioPaymentQr');
 const studioQrUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('qr');
 
-const { StudioSettings, sequelize } = require('../../models');
+const { StudioSettings, sequelize, Appointment, Package, Schedule } = require('../../models');
+const {Op}=require('sequelize');
+const {dateKeyInTimeZone}=require('../../utils/dateTime');
+const {OCCUPYING_STATUSES}=require('../../utils/availabilityCore');
+const {schedulingRulesChanged,settingsConflict}=require('../../utils/studioReliability');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { isValidTime, minutesFromTime } = require('../../utils/dateTime');
 const { DEFAULT_HOURS } = require('../../utils/availability');
@@ -156,6 +160,13 @@ router.patch('/', authenticate, requireAdmin, async (req, res, next) => {
       }
       delete data.preparation_buffer_minutes;
       delete data.daily_limit_enabled;
+      const before=current.toJSON(),after={...before,...data};
+      if(schedulingRulesChanged(before,after)){
+        const rows=await Appointment.findAll({where:{date:{[Op.gte]:dateKeyInTimeZone()},status:{[Op.in]:OCCUPYING_STATUSES}},attributes:['id','date','time','status','tracking_number','service_start_at','service_end_at'],include:[{model:Package,as:'package',attributes:['duration']}],transaction});
+        const dates=[...new Set(rows.map(r=>r.date))];
+        const overrides=dates.length?await Schedule.findAll({where:{date:{[Op.in]:dates}},transaction}):[];
+        const error=settingsConflict(before,after,rows,overrides);if(error)throw Object.assign(new Error(error),{status:409});
+      }
       await current.update(data, { transaction });
       return current;
     });

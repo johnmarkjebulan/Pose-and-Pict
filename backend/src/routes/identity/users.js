@@ -1,6 +1,8 @@
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
-const { User } = require('../../models');
+const { User, sequelize, StudioSettings, Appointment, PhotoWorkflow } = require('../../models');
+const {Op}=require('sequelize');
+const {lockStudio,LIVE_STATUSES,problem}=require('../../utils/studioIntegrity');
 const { authenticate, requireAdmin, requireStaffOrAdmin } = require('../../middleware/auth');
 
 router.get('/', authenticate, requireStaffOrAdmin, async (req, res, next) => {
@@ -30,14 +32,28 @@ router.patch('/staff/:id', authenticate, requireAdmin, async (req, res, next) =>
     const staff = await User.findOne({ where: { id: req.params.id, role: 'staff' } });
     if (!staff) return res.status(404).json({ error: 'Staff account not found' });
     const changes = {};
-    if (req.body.is_active !== undefined) changes.is_active = Boolean(req.body.is_active);
+    if (req.body.is_active !== undefined) {if(typeof req.body.is_active!=='boolean')throw problem('is_active must be a boolean.',400);changes.is_active=req.body.is_active;}
     if (req.body.name !== undefined) changes.name = String(req.body.name || '').trim().slice(0, 150);
     if (req.body.mobile !== undefined) changes.mobile = String(req.body.mobile || '').trim().slice(0, 20) || null;
     if (req.body.password) {
       if (String(req.body.password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
       changes.password_hash = await bcrypt.hash(String(req.body.password), 12);
     }
-    await staff.update(changes);
+    await sequelize.transaction(async transaction=>{
+      await lockStudio(StudioSettings,transaction);
+      const current=await User.findByPk(staff.id,{transaction,lock:transaction.LOCK.UPDATE});
+      if(!current||current.role!=='staff')throw problem('Staff account not found',404);
+      if(changes.is_active===false){
+        const [active,assignments,processing]=await Promise.all([
+          Appointment.count({where:{status:'now_serving',checked_in_by:staff.id},transaction}),
+          PhotoWorkflow.count({where:{assigned_staff_id:staff.id},include:[{model:Appointment,as:'appointment',required:true,where:{status:{[Op.in]:LIVE_STATUSES}}}],transaction}),
+          PhotoWorkflow.count({where:{last_updated_by:staff.id,stage:'photo_processing',released_at:null},transaction}),
+        ]);
+        if(active||assignments||processing)throw problem('Finish or reassign this operator’s active bookings and photo jobs before deactivating the account.');
+      }
+      await current.update(changes,{transaction});
+    });
+    await staff.reload();
     const { password_hash: _, ...safe } = staff.toJSON();
     res.json({ user: safe });
   } catch (err) { next(err); }
