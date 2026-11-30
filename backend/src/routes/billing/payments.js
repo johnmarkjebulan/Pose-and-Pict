@@ -221,11 +221,12 @@ router.get('/:id/proof', authenticate, async (req, res, next) => {
 router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
   try {
     const status = req.body.status;
+    const notes = String(req.body.notes || '').trim().slice(0, 2000) || null;
     const {payment,appt}=await sequelize.transaction(async transaction=>{
     await lockStudio(StudioSettings,transaction);
     const payment = await Payment.findByPk(req.params.id,{transaction,lock:transaction.LOCK.UPDATE});
     if (!payment) throw problem('Payment not found',404);
-    const notes = String(req.body.notes || '').trim().slice(0, 2000) || null;
+
     if (!['under_verification', 'verified', 'rejected'].includes(status)) throw problem('Invalid payment status',400);
     if (payment.status === 'verified') throw problem('Verified payments are final and cannot be changed',409);
     if (payment.status === 'rejected') throw problem('Rejected payments are final; ask the client to submit a new proof',409);
