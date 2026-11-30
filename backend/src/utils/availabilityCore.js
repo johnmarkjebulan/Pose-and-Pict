@@ -1,6 +1,6 @@
 const { dateKeyInTimeZone, isValidTime, weekdayKey, minutesFromTime, timeFromMinutes } = require('./dateTime');
 
-const { durationSlotError } = require('./schedulingPolicy');
+const { durationSlotError, completedPreparationEnd } = require('./schedulingPolicy');
 const { scheduledTime } = require('./sessionSecurity');
 const WHOLE_DAY = 'ALL_DAY';
 const OCCUPYING_STATUSES = [
@@ -84,9 +84,13 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
     const override = overrideMap.get(time);
     const blocked = wholeDayBlocked || Boolean(override?.blocked);
     const capacity = 1; // One studio: legacy capacity overrides cannot permit simultaneous reservations.
-    const booked = occupying.filter((a) => a.time === time).length;
-    const slotRemaining = Math.max(0, capacity - booked);
     const stamp = scheduledTime({ date, time });
+    const booked = occupying.filter((a) => {
+      if (a.time !== time) return false;
+      const ready = completedPreparationEnd(a,date,settings.preparation_buffer_minutes,now);
+      return !(stamp > now && ready !== null && stamp >= ready);
+    }).length;
+    const slotRemaining = Math.max(0, capacity - booked);
     const reason = blocked ? 'Blocked' : stamp <= now ? 'Past time'
       : slotRemaining <= 0 ? 'Slot capacity reached'
       : dailyRemaining <= 0 ? 'Daily capacity reached'

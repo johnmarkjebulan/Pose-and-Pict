@@ -48,7 +48,7 @@ async function getDateAvailability(date, { excludeAppointmentId = null, transact
   if (excludeAppointmentId) appointmentWhere.id = { [Op.ne]: excludeAppointmentId };
 
   const [appointments, schedules] = await Promise.all([
-    Appointment.findAll({ where: appointmentWhere, attributes: ['id', 'time', 'status'], include: durationInclude(durationMinutes), transaction }),
+    Appointment.findAll({ where: appointmentWhere, attributes: ['id', 'time', 'status', 'service_start_at', 'service_end_at'], include: durationInclude(durationMinutes), transaction }),
     Schedule.findAll({ where: { date }, transaction }),
   ]);
   return computeDateAvailability(date, settings, appointments, schedules, { durationMinutes });
@@ -75,7 +75,7 @@ async function getMonthAvailability(month, { transaction = null, packageId = nul
   const [appointments, schedules] = await Promise.all([
     Appointment.findAll({
       where: { date: { [Op.between]: [start, end] } },
-      attributes: ['id', 'date', 'time', 'status'],
+      attributes: ['id', 'date', 'time', 'status', 'service_start_at', 'service_end_at'],
       include: durationInclude(durationMinutes),
       transaction,
     }),
