@@ -142,7 +142,7 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
     setWorking(true);
     setError("");
     try {
-      const updated = action === "checkin" ? await appointmentsApi.checkIn(booking.id, method) : action === "start"
+      const updated = action === "checkin" ? await appointmentsApi.checkIn(booking.id, method, true) : action === "start"
         ? await appointmentsApi.startSession(booking.id, method)
         : await appointmentsApi.completeSession(booking.id, method);
       setBooking(updated);
@@ -163,7 +163,14 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
     && PAID.includes(booking.payment_status) && Number(booking.total_price) > 0 && Math.round(Number(booking.amount_paid || 0)*100) >= Math.round(Number(booking.total_price)*100);
   const needsCheckin = booking && ["confirmed", "rescheduled"].includes(booking.status);
   const isOngoing = booking?.status === "now_serving";
-  const canComplete = isOngoing;
+  const staffAllowed =
+    user?.role === "admin" ||
+    Boolean(
+      user?.role === "staff" &&
+      booking?.photoWorkflow?.assigned_staff_id === user.id
+    );
+
+  const canComplete = isOngoing && staffAllowed;
 
   return <div className="animate-fade-in mb-5">
     {!autoOpen && <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap"><div><h2 className="font-semibold text-sm text-gray-900">Booking QR Scanner</h2><p className="text-xs text-gray-500">Scan or look up a booking</p></div><div className="flex gap-2 flex-wrap">{expanded ? <button type="button" onClick={() => { reset(); setExpanded(false); }} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Close Scanner</button> : <><button type="button" onClick={startCamera} className="bg-gray-900 text-white rounded-lg px-4 py-2 text-xs font-semibold">Scan QR</button><button type="button" onClick={() => setExpanded(true)} className="border border-gray-200 rounded-lg px-4 py-2 text-xs">Manual Lookup</button></>}</div></div>}
@@ -209,12 +216,17 @@ export default function BookingScanner({ onChanged, autoOpen = false }) {
         {booking.service_start_at && <div className="col-span-2"><p className="text-xs text-gray-400 mb-1">Session Started</p><p className="font-semibold text-sm">{new Date(booking.service_start_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })}</p></div>}
       </div>
       <SessionStatus appointment={booking} />
+      {!needsCheckin && (startEligible || isOngoing) && !staffAllowed && (
+        <div className="bg-orange-50 border border-orange-200 text-orange-800 rounded-xl p-4 text-sm">
+          Only the assigned staff member or an Admin can manage this session.
+        </div>
+      )}
       {!startEligible && !isOngoing && booking.status !== "completed" && <div className="bg-orange-50 text-orange-800 border border-orange-200 p-4 rounded-xl text-sm">
         {booking.date !== today ? `This booking is scheduled for ${booking.date}. It cannot start today.` : !READY.includes(booking.status) ? "Only confirmed bookings can start a photo session." : "Admin must verify the full payment before the session can start."}
       </div>}
-      {(startEligible || canComplete) && <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
+      {((startEligible && (needsCheckin || staffAllowed)) || canComplete) && <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
         {confirming === "" ? <button type="button" onClick={()=>setConfirming(isOngoing ? "complete" : needsCheckin ? "checkin" : "start")} disabled={working} className="w-full bg-gray-900 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold text-sm disabled:opacity-50">{isOngoing ? "Complete Photo Session" : needsCheckin ? "Approve & Check In" : "Approve & Start Session"}</button> : <>
-          <p className="text-sm font-medium">{confirming === "checkin" ? `Approve ${booking.tracking_number} for check-in and add the client to the waiting queue?` : confirming === "start" ? `Approve and start the photo session for ${booking.client?.name || 'this client'}? The session timer will begin immediately.` : `Mark ${booking.tracking_number} as Session Completed?`}</p>
+          <p className="text-sm font-medium">{confirming === "checkin" ? `Have you verified the identity and physical presence of ${booking.client?.name || "this client"}? Confirm to approve ${booking.tracking_number} for check-in.` : confirming === "start" ? `Approve and start the photo session for ${booking.client?.name || 'this client'}? The session timer will begin immediately.` : `Mark ${booking.tracking_number} as Session Completed?`}</p>
           <div className="flex gap-2"><button type="button" disabled={working} onClick={()=>changeSession(confirming)} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-3 py-3 text-sm font-semibold disabled:opacity-50">{working ? "Saving..." : confirming === "checkin" ? "Yes, Approve Check-In" : confirming === "start" ? "Yes, Start Session" : "Yes, Complete Session"}</button><button type="button" onClick={()=>setConfirming("")} className="px-5 border border-gray-200 rounded-xl text-sm font-semibold">Cancel</button></div>
         </>}
       </div>}

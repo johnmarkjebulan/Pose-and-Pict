@@ -14,6 +14,7 @@ const {
 } = require('../../models');
 const { authenticate, requireAdmin, requireStaffOrAdmin } = require('../../middleware/auth');
 const { parseBookingQR, withClientQR, checkInError, sessionStartError } = require('../../utils/bookingQr');
+const { arrivalError, earlyStartError, identityError, staffActionError } = require('../../utils/sessionSecurity');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { dateKeyInTimeZone, hoursUntilAppointment, isValidDateKey } = require('../../utils/dateTime');
 const { getDateAvailability, assertSlotAvailable } = require('../../utils/availability');
@@ -175,7 +176,10 @@ async function checkIn(req, res, next) {
       await lockQueue(transaction);
       const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!appt) { const e = new Error('Booking not found.'); e.status = 404; throw e; }
-      const error = checkInError(appt, dateKeyInTimeZone());
+      const error =
+        checkInError(appt, dateKeyInTimeZone()) ||
+        arrivalError(appt, req.user.role) ||
+        identityError(req.body?.identity_verified);
       if (error) throw conflict(error);
       const now = new Date();
       const queue = await generateQueueNumber(appt.date, transaction);
@@ -183,7 +187,7 @@ async function checkIn(req, res, next) {
       return appt;
     });
     await notify(result.client_id, 'Checked In', `You are checked in for ${result.tracking_number}. Queue #${result.queue_number}.`, 'queue', result.id, 'appointment');
-    await logActivity(req, 'CHECKED_IN', `Checked in ${result.tracking_number} (queue #${result.queue_number})`, result.id);
+    await logActivity(req, 'CHECKED_IN', `Checked in ${result.tracking_number} (queue #${result.queue_number}); operator confirmed client identity and presence`, result.id);
     res.json({ appointment: await Appointment.findByPk(result.id, { include: appointmentInclude }) });
   } catch (err) { next(err); }
 }
@@ -247,8 +251,28 @@ async function startSession(req, res, next) {
       await lockQueue(transaction);
       const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!appt) { const e = new Error('Booking not found.'); e.status = 404; throw e; }
-      const error = sessionStartError(appt, dateKeyInTimeZone());
+      const error =
+        sessionStartError(appt, dateKeyInTimeZone()) ||
+        earlyStartError(appt);
       if (error) { const e = new Error(error); e.status = 409; throw e; }
+      if (req.user.role === "staff") {
+        const workflow = await PhotoWorkflow.findByPk(
+          appt.id,
+          { transaction, lock: transaction.LOCK.UPDATE }
+        );
+
+        const staffError = staffActionError(
+          req.user,
+          workflow?.assigned_staff_id
+        );
+
+        if (staffError) {
+          const e = new Error(staffError);
+          e.status = 403;
+          throw e;
+        }
+      }
+
       const active = await Appointment.findOne({ where: { status: 'now_serving' }, transaction, lock: transaction.LOCK.UPDATE });
       if (active) throw conflict('Complete the current session before starting another.');
       const first = await Appointment.findOne({ where: { date: appt.date, status: { [Op.in]: ['waiting','checked_in'] } }, order: [['queue_number','ASC'], ['checked_in_at','ASC'], ['time','ASC']], transaction, lock: transaction.LOCK.UPDATE });
@@ -284,6 +308,24 @@ router.post('/:id/session/complete', authenticate, requireStaffOrAdmin, async (r
       const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!appt) { const e = new Error('Booking not found.'); e.status = 404; throw e; }
       if (appt.status !== 'now_serving') { const e = new Error('Only an ongoing photo session can be completed.'); e.status = 409; throw e; }
+      if (req.user.role === "staff") {
+        const workflow = await PhotoWorkflow.findByPk(
+          appt.id,
+          { transaction, lock: transaction.LOCK.UPDATE }
+        );
+
+        const staffError = staffActionError(
+          req.user,
+          workflow?.assigned_staff_id
+        );
+
+        if (staffError) {
+          const e = new Error(staffError);
+          e.status = 403;
+          throw e;
+        }
+      }
+
       await appt.update({ status: 'completed', service_end_at: new Date() }, { transaction });
       await BookingScan.create({ appointment_id: appt.id, actor_id: req.user.id,
         method: req.body?.method === 'manual' ? 'manual' : 'qr', event: 'session_completed' }, { transaction });

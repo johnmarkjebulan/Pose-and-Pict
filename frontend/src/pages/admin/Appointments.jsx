@@ -140,7 +140,15 @@ export default function Appointments() {
         )}
         {["confirmed", "rescheduled"].includes(s) && (
           <button
-            onClick={() => doAction(appt.id, "waiting")}
+            onClick={() => {
+          if (window.confirm(
+            "Confirm that you verified the client's identity and physical presence."
+          )) {
+            doAction(appt.id, "waiting", {
+              identity_verified: true
+            });
+          }
+        }}
             disabled={actionLoading}
             className="w-full py-2 rounded bg-cyan-600 text-white font-medium hover:bg-cyan-700 disabled:opacity-50"
           >
