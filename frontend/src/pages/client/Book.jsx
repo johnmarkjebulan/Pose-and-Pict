@@ -451,7 +451,7 @@ function SummaryStep({ pkg, selectedDate, selectedTime, numPeople, specialReques
           </div>
         </div>
 
-        <div className="border-t border-gray-200 px-5 py-4 bg-amber-50"><p className="text-sm font-semibold">Full Payment Due: ₱{total.toLocaleString()}</p><p className="text-xs mt-2">Confirm the booking below to reserve your schedule, then submit full payment on this page.</p></div>
+        <div className="border-t border-gray-200 px-5 py-4 bg-amber-50"><p className="text-sm font-semibold">Full Payment Due: ₱{total.toLocaleString()}</p><p className="text-xs mt-2">Confirm the booking below, then submit payment proof within 30 minutes to keep your reservation.</p></div>
       </div>
       </div>
     </div>
@@ -635,7 +635,7 @@ export function PaymentStep({ appt, settings, onComplete }) {
             >
               {submitting ? "Submitting…" : "Submit Payment Proof"}
             </button>
-            <p className="text-xs text-gray-500">Your booking has been reserved. If you leave this page, you can finish payment from My Bookings.</p>
+            <p className="text-xs text-gray-500">Submit payment proof within 30 minutes of booking (or a new 30-minute window after rejection). Submitted proof keeps your reservation until review. If payment was sent but the deadline passed, contact the studio. You can resume from My Bookings.</p>
           </form>
         </div>
       </div>

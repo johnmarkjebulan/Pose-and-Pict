@@ -69,9 +69,7 @@ export default function ClientAppointments() {
 
   const canCancel = (appt) => {
     if (!["pending", "confirmed", "rescheduled"].includes(appt.status)) return false;
-    const apptDateTime = studioAppointmentDate(appt.date, appt.time);
-    const hoursUntil = (apptDateTime.getTime() - Date.now()) / 3_600_000;
-    return hoursUntil > settings.cancellation_hours;
+    return true; // Server decides immediate cancellation vs Admin review under lock.
   };
 
   const canReschedule = appt => ["confirmed","rescheduled"].includes(appt.status) && scheduleTiming(appt).scheduled > Date.now();
@@ -101,8 +99,8 @@ export default function ClientAppointments() {
   const handleCancelRequest = async (appt) => {
     if (!user) return;
     try {
-      await appointmentsApi.update(appt.id, { status: "cancellation_requested", cancellation_reason: actionNote });
-      toast("Cancellation request submitted. An admin will review it shortly.", "info");
+      const result=await appointmentsApi.update(appt.id, { status: "cancellation_requested", cancellation_reason: actionNote });
+      toast(result?.status==="cancelled"?"Unpaid booking cancelled. Slot released.":"Cancellation request submitted. The studio will review payment and refund eligibility.", "info");
       setConfirmAction(null);
       setActionNote("");
       await load();
@@ -336,7 +334,7 @@ export default function ClientAppointments() {
             </h3>
             <p className="text-gray-500 text-sm mb-4">
               {confirmAction.type === "cancel"
-                ? `This will submit a cancellation request for ${confirmingAppt.tracking_number}. The admin will review and process it.`
+                ? `Cancel ${confirmingAppt.tracking_number}? Unpaid bookings without submitted proof are cancelled immediately. Paid or proof-submitted bookings require studio approval; refunds are decided manually.`
                 : `This will notify the admin that you'd like to reschedule ${confirmingAppt.tracking_number}.`}
             </p>
 

@@ -151,6 +151,7 @@ router.patch('/', authenticate, requireAdmin, async (req, res, next) => {
         const hours = { ...(data.business_hours || prior) };
         hours._preparation_buffer_minutes = data.preparation_buffer_minutes ?? prior._preparation_buffer_minutes ?? 5;
         hours._daily_limit_enabled = data.daily_limit_enabled ?? (prior._daily_limit_enabled !== false);
+        if(prior._unpaid_expiry_started_at)hours._unpaid_expiry_started_at=prior._unpaid_expiry_started_at;
         data.business_hours = hours;
       }
       delete data.preparation_buffer_minutes;

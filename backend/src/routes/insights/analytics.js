@@ -10,7 +10,7 @@ router.get('/', authenticate, requireAdmin, async (req, res, next) => {
     const period = { [Op.gte]: range.start, [Op.lt]: range.end };
     const [appointments, payments] = await Promise.all([
       Appointment.findAll({
-        attributes: ['date', 'status', 'package_id'],
+        attributes: ['date', 'time', 'status', 'package_id'],
         where: { date: { [Op.between]: [range.from, range.to] } },
         include: [{ model: Package, as: 'package', attributes: ['name'] }],
       }),

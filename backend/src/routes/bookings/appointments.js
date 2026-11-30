@@ -29,6 +29,8 @@ const { canAdminTransition, canClientRequest } = require('../../utils/appointmen
 const { noShowError } = require('../../utils/studioIntegrity');
 const { canAssignStaff, overlappingAssignment, RESERVED } = require('../../utils/staffAssignment');
 const { autoCompleteDueSessions } = require('../../services/appointmentLifecycle');
+const {sweepUnpaidBookings,paymentRows}=require('../../services/unpaidBookingLifecycle');
+const {paymentProtection,REVIEW}=require('../../utils/finalBookingPolicy');
 const { PROCESSING, RELEASED, releaseError } = require('../../utils/photoReleasePolicy');
 const { workload, handoffError, startWorkloadError, releaseWorkloadError } = require('../../utils/operatorWorkload');
 
@@ -94,6 +96,7 @@ const appointmentInclude = [
 router.get('/', authenticate, async (req, res, next) => {
   try {
     await autoCompleteDueSessions();
+    await sweepUnpaidBookings();
     const where = ['admin', 'staff'].includes(req.user.role) ? {} : { client_id: req.user.id };
     if (req.query.date) where.date = req.query.date;
     if (req.query.status) where.status = req.query.status;
@@ -480,6 +483,7 @@ router.post('/', authenticate, async (req, res, next) => {
     }
     if (!isValidDateKey(date)) return res.status(400).json({ error: 'Invalid appointment date' });
 
+    await sweepUnpaidBookings();
     const created = await sequelize.transaction(
       { isolationLevel: Transaction.ISOLATION_LEVELS.SERIALIZABLE },
       async (transaction) => {
@@ -569,9 +573,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
       const threshold = targetStatus === 'cancellation_requested'
         ? Number(settings?.cancellation_hours ?? 24)
         : Number(settings?.reschedule_hours ?? 48);
-      if (targetStatus === 'cancellation_requested' && hoursRemaining < threshold) {
-        return res.status(409).json({error: 'Cancellation requests must be made at least '+threshold+' hours before the appointment.'});
-      }
+      // Cancellation requests remain possible; paid and proof-submitted bookings require Admin review.
       if (targetStatus === 'reschedule_requested') {
         const error = requestError(appt) || newScheduleError(appt,req.body.preferred_date,req.body.preferred_time);
         if (error) throw conflict(error);
@@ -659,8 +661,21 @@ router.patch('/:id', authenticate, async (req, res, next) => {
           if(error)throw conflict(error);
         }
         if(targetStatus==='cancellation_requested'&&req.user.role!=='admin'){
-          const settings=await StudioSettings.findByPk(1,{transaction});
-          if(hoursUntilAppointment(current.date,current.time)<Number(settings?.cancellation_hours??24))throw conflict('Cancellation request deadline has passed.');
+          if(current.client_id!==req.user.id||!canClientRequest(current.status,targetStatus))throw conflict('Booking changed. Refresh and retry.');
+          const rows=await paymentRows(current.id,transaction);
+          if(paymentProtection(current,rows)==='unpaid'){
+            targetStatus='cancelled';updateData.status='cancelled';updateData.queue_number=null;
+          }
+        }
+        if(req.user.role==='admin'&&['cancelled','rejected'].includes(targetStatus)&&current.status!==targetStatus){
+          if(current.status==='now_serving')throw conflict('Complete the active photography session explicitly before resolving payment or cancellation.');
+          const rows=await paymentRows(current.id,transaction);
+          if(rows.some(p=>REVIEW.includes(p.status))||['payment_submitted','under_verification'].includes(current.payment_status))throw conflict('Review the submitted payment proof before closing this booking.');
+          if(paymentProtection(current,rows)!=='unpaid'){
+            const note=cleanReason(req.body.refund_decision);
+            if(!note)throw conflict('Record the manual refund decision before closing this paid booking.');
+            await ActivityLog.create({user_id:req.user.id,user_name:req.user.name||'Admin',action:'MANUAL_REFUND_DECISION',description:current.tracking_number+' | '+note,entity_type:'appointment',entity_id:current.id,ip_address:req.ip},{transaction});
+          }
         }
         if (targetStatus==='reschedule_requested' && req.user.role!=='admin') {
           if (current.client_id!==req.user.id) throw conflict('Appointment ownership changed.');
@@ -675,7 +690,9 @@ router.patch('/:id', authenticate, async (req, res, next) => {
       await appt.reload();
     }
 
-    if (req.user.role !== 'admin') {
+    if (req.user.role !== 'admin' && targetStatus === 'cancelled') {
+      await notify(appt.client_id,'Booking Cancelled','Your unpaid booking '+appt.tracking_number+' was cancelled and the slot released.','booking',appt.id,'appointment');
+    } else if (req.user.role !== 'admin') {
       const isCancel = targetStatus === 'cancellation_requested';
       await notifyAdmins(
         isCancel ? 'Cancellation Request' : 'Reschedule Request',

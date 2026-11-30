@@ -6,6 +6,8 @@ const multer = require('multer');
 const { Op, where, fn, col } = require('sequelize');
 const { lockStudio, problem, paymentTotals } = require('../../utils/studioIntegrity');
 const { isFullSettlement } = require('../../utils/fullPayment');
+const {expired}=require('../../utils/finalBookingPolicy');
+const {paymentRows,sweepUnpaidBookings,getRollout}=require('../../services/unpaidBookingLifecycle');
 const { sequelize, StudioSettings, Payment, Appointment, Package, User, Notification } = require('../../models');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
@@ -88,9 +90,12 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
     if (req.user.role !== 'client') return res.status(403).json({ error: 'Client account required to submit a payment' });
     const { appointment_id, amount, reference_number, payment_date, notes } = req.body;
     // Reject invalid proof and obvious ownership failures before touching storage.
+    await sweepUnpaidBookings();
+    const rollout=await getRollout();
     const preliminary = await Appointment.findByPk(appointment_id);
     if (!preliminary) throw problem('Appointment not found',404);
     if (preliminary.client_id !== req.user.id) throw problem('Forbidden',403);
+    if (['cancelled','rejected','no_show','completed','now_serving','waiting','checked_in'].includes(preliminary.status)) throw problem('This booking is no longer eligible for payment. If you already paid, contact the studio.',409);
     if (!isFullSettlement(amount, preliminary.remaining_balance)) throw problem('Pay the full outstanding amount in one transaction.',400);
     let localFile = null, localReference = null, cloudReference = null;
     let callbackFinished = false;
@@ -119,6 +124,7 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
     const appt = await Appointment.findByPk(appointment_id,{transaction,lock:transaction.LOCK.UPDATE});
     if (!appt) throw problem('Appointment not found',404);
     if (appt.client_id !== req.user.id) throw problem('Forbidden',403);
+    if (expired(appt,await paymentRows(appt.id,transaction),Date.now(),rollout)) throw problem('Payment proof deadline expired. Refresh your booking. If you already paid, contact the studio.',409);
     if (['cancelled', 'rejected', 'no_show', 'completed', 'now_serving', 'waiting', 'checked_in'].includes(appt.status)) throw problem('Payments are disabled for this appointment',409);
 
     const numericAmount = Number(amount);

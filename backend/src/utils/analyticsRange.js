@@ -27,12 +27,15 @@ function summarize(range, appointments, payments) {
     return p.status === 'verified' && d >= range.start && d < range.end;
   });
   const packages = new Map();
+  const peakHours=Array.from({length:24},(_,hour)=>({hour,bookings:0}));
   for (const a of appts) {
     const bucket=buckets.get(bucketKey(a.date));
     bucket.appointments++;
     if(a.status==='completed')bucket.completed++;
     if(a.status==='cancelled')bucket.cancelled++;
     if (['cancelled', 'rejected', 'no_show'].includes(a.status)) continue;
+    const hour=/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(String(a.time||''))?Number(String(a.time).slice(0,2)):null;
+    if(hour!==null)peakHours[hour].bookings++;
     const id = a.package_id;
     if (!packages.has(id)) packages.set(id, { id, name: a.package?.name || 'Unknown package', bookings: 0 });
     packages.get(id).bookings++;
@@ -65,6 +68,8 @@ function summarize(range, appointments, payments) {
     totalAppts: appts.length, completedAppts: appts.filter(a => a.status === 'completed').length,
     cancelledAppts: appts.filter(a => a.status === 'cancelled').length,
     totalRevenue: totalCents / 100,
+    noShowAppts: appts.filter(a=>a.status==='no_show').length,
+    peakHours: peakHours.filter(row=>row.bookings>0),
     packageRevenue: [...paidPackages.values()].map(group => ({
       id: group.id, name: group.name, revenue: group.cents / 100,
       paidBookings: group.paidIds.size, paymentCount: group.paymentCount,

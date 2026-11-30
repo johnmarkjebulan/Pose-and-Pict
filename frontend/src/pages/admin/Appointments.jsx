@@ -108,6 +108,12 @@ export default function Appointments() {
   const filtered = appointments.filter(a => matchesAppointmentFilter(a.status, statusFilter));
 
   async function doAction(id, status, extra = {}) {
+    if(actionLoading)return;
+    if(['cancelled','rejected'].includes(status)){
+      const decision=window.prompt('Record the manual refund decision (or note No payment / Not applicable). This does not send any money.');
+      if(!decision?.trim())return;
+      extra={...extra,refund_decision:decision.trim()};
+    }
     setActionLoading(true);
     try {
       await appointmentsApi.update(id, { status, ...extra });
@@ -248,7 +254,7 @@ export default function Appointments() {
             >Deny Reschedule</button>}
           </>
         )}
-        {(s === "checked_in" || s === "waiting") && (
+        {(["confirmed","rescheduled"].includes(s) && !appt.checked_in_at && timing.scheduled <= now) && (
           <button
             onClick={() => doAction(appt.id, "no_show")}
             disabled={actionLoading}

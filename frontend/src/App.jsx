@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import { ToastProvider } from "./contexts/ToastContext";
@@ -12,38 +13,38 @@ import Landing from "./pages/public/Landing";
 import Login from "./pages/public/Login";
 import Register from "./pages/public/Register";
 
-import ClientDashboard from "./pages/client/Dashboard";
-import Book from "./pages/client/Book";
-import ClientAppointments from "./pages/client/Appointments";
-import ClientBookings from "./pages/client/Bookings";
-import ClientPayments from "./pages/client/Payments";
-import ClientNotifications from "./pages/client/Notifications";
-import ClientFeedback from "./pages/client/Feedback";
-import ClientProfile from "./pages/client/Profile";
-import ClientPosts from "./pages/client/Posts";
+const ClientDashboard = lazy(() => import("./pages/client/Dashboard"));
+const Book = lazy(() => import("./pages/client/Book"));
+const ClientAppointments = lazy(() => import("./pages/client/Appointments"));
+const ClientBookings = lazy(() => import("./pages/client/Bookings"));
+const ClientPayments = lazy(() => import("./pages/client/Payments"));
+const ClientNotifications = lazy(() => import("./pages/client/Notifications"));
+const ClientFeedback = lazy(() => import("./pages/client/Feedback"));
+const ClientProfile = lazy(() => import("./pages/client/Profile"));
+const ClientPosts = lazy(() => import("./pages/client/Posts"));
 
-import AdminDashboard from "./pages/admin/Dashboard";
-import AdminAppointments from "./pages/admin/Appointments";
-import AdminQueue from "./pages/admin/Queue";
-import AdminClients from "./pages/admin/Clients";
-import AdminPackages from "./pages/admin/Packages";
-import AdminSchedules from "./pages/admin/Schedules";
-import AdminPayments from "./pages/admin/Payments";
-import AdminNotifications from "./pages/admin/Notifications";
-import AdminFeedback from "./pages/admin/Feedback";
-import AdminAnalytics from "./pages/admin/Analytics";
-import AdminSettings from "./pages/admin/Settings";
-import AdminPosts from "./pages/admin/Posts";
-import AdminStaff from "./pages/admin/Staff";
+const AdminDashboard = lazy(() => import("./pages/admin/Dashboard"));
+const AdminAppointments = lazy(() => import("./pages/admin/Appointments"));
+const AdminQueue = lazy(() => import("./pages/admin/Queue"));
+const AdminClients = lazy(() => import("./pages/admin/Clients"));
+const AdminPackages = lazy(() => import("./pages/admin/Packages"));
+const AdminSchedules = lazy(() => import("./pages/admin/Schedules"));
+const AdminPayments = lazy(() => import("./pages/admin/Payments"));
+const AdminNotifications = lazy(() => import("./pages/admin/Notifications"));
+const AdminFeedback = lazy(() => import("./pages/admin/Feedback"));
+const AdminAnalytics = lazy(() => import("./pages/admin/Analytics"));
+const AdminSettings = lazy(() => import("./pages/admin/Settings"));
+const AdminPosts = lazy(() => import("./pages/admin/Posts"));
+const AdminStaff = lazy(() => import("./pages/admin/Staff"));
 
-import StaffDashboard from "./pages/staff/Dashboard";
-import StaffAppointments from "./pages/staff/Appointments";
-import StaffClients from "./pages/staff/Clients";
-import StaffPosts from "./pages/staff/Posts";
-import StaffFeedback from "./pages/staff/Feedback";
+const StaffDashboard = lazy(() => import("./pages/staff/Dashboard"));
+const StaffAppointments = lazy(() => import("./pages/staff/Appointments"));
+const StaffClients = lazy(() => import("./pages/staff/Clients"));
+const StaffPosts = lazy(() => import("./pages/staff/Posts"));
+const StaffFeedback = lazy(() => import("./pages/staff/Feedback"));
 
 export default function App() {
-  return <BrowserRouter><ErrorBoundary><AuthProvider><ToastProvider><Routes>
+  return <BrowserRouter><ErrorBoundary><AuthProvider><ToastProvider><Suspense fallback={<div role="status" className="p-6 text-sm text-gray-500">Loading page…</div>}><Routes>
     <Route element={<PublicLayout />}><Route path="/" element={<Landing />} /><Route path="/packages" element={<Landing />} /></Route>
     <Route path="/login" element={<Login />} /><Route path="/register" element={<Register />} />
 
@@ -90,5 +91,5 @@ export default function App() {
       <Route path="/staff/feedback" element={<StaffFeedback />} />
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes></ToastProvider></AuthProvider></ErrorBoundary></BrowserRouter>;
+  </Routes></Suspense></ToastProvider></AuthProvider></ErrorBoundary></BrowserRouter>;
 }

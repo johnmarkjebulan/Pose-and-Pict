@@ -2,10 +2,12 @@ const router = require('express').Router();
 const { authenticate } = require('../../middleware/auth');
 const { Appointment } = require('../../models');
 const { getDateAvailability, getMonthAvailability } = require('../../utils/availability');
+const {sweepUnpaidBookings}=require('../../services/unpaidBookingLifecycle');
 
 // Availability contains aggregate counts only; authentication prevents anonymous scraping.
 router.get('/', authenticate, async (req, res, next) => {
   try {
+    await sweepUnpaidBookings();
     if (req.query.date) {
       let excludeAppointmentId = req.user.role === 'admin' ? (req.query.exclude_appointment_id || null) : null;
       let packageId=req.query.package_id ?? null;
