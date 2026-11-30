@@ -1,0 +1,11 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {preparationState,preparationDecision}=require('../src/utils/preparationPolicy');
+const now=Date.parse('2031-01-06T01:00:00+08:00'),settings={preparation_buffer_minutes:5};
+const row={id:'one',status:'completed',service_end_at:new Date(now-120000)};
+const state=preparationState([row],settings,now);
+test('actual completion creates three minute remaining buffer',()=>{assert.equal(state.readyAt-now,180000);assert.equal(state.active,true);});
+test('normal and early start both require buffer unless explicitly overridden',()=>{assert.match(preparationDecision([row],settings,now,'admin',null).error,/buffer/);assert.match(preparationDecision([row],settings,now,'staff',null).error,/buffer/);});
+test('matching admin override is scoped to latest completion',()=>{assert.equal(preparationDecision([row],settings,now,'admin',state.token).overridden,true);assert.ok(preparationDecision([row],settings,now,'staff',state.token).error);});
+test('old override cannot bypass a newer completion or changed setting',()=>{assert.ok(preparationDecision([row,{...row,id:'two',service_end_at:new Date(now)}],settings,now,'admin',state.token).error);assert.ok(preparationDecision([row],{preparation_buffer_minutes:10},now,'admin',state.token).error);});
+test('zero buffer and exact expiry allow normal start',()=>{assert.equal(preparationDecision([row],{preparation_buffer_minutes:0},now,'staff',null).error,null);assert.equal(preparationDecision([row],settings,state.readyAt,'staff',null).error,null);});
+test('irrelevant statuses and invalid timestamps do not create a countdown',()=>{assert.equal(preparationState([{...row,status:'cancelled'},{...row,service_end_at:null}],settings,now).active,false);});

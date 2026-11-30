@@ -2,9 +2,10 @@ const { scheduledTime } = require('./sessionSecurity');
 const { dateKeyInTimeZone, isValidTime } = require('./dateTime');
 const { sessionStartError } = require('./bookingQr');
 const { validDuration } = require('./schedulingPolicy');
+const { preparationDecision } = require('./preparationPolicy');
 const RESERVED = new Set(['pending','confirmed','rescheduled','cancellation_requested','reschedule_requested','waiting','checked_in','now_serving']);
 const minute = 60000;
-function earlySessionError({ appointment, role, requested, now, duration, settings, reservations, overrides }) {
+function earlySessionError({ appointment, role, requested, now, duration, settings, reservations, overrides, preparationToken = null }) {
   if (role !== 'admin' || requested !== true) return 'Only an Admin can explicitly approve an early session.';
   const prerequisite = sessionStartError(appointment,dateKeyInTimeZone(new Date(now)));
   if (prerequisite) return prerequisite;
@@ -19,6 +20,8 @@ function earlySessionError({ appointment, role, requested, now, duration, settin
   const dayEnd = at('00:00') + 1440*minute;
   if (ready > dayEnd) return 'Early session and preparation must finish before midnight.';
   if (overrides.some(r=>r.blocked && r.time==='ALL_DAY')) return 'Studio is blocked for this date.';
+  const prep = preparationDecision(reservations,settings,now,role,preparationToken);
+  if (prep.error) return prep.error;
   // Explicit Admin early approval can override regular operating hours only.
   // Whole-day blocks, blocked periods, other bookings and preparation remain enforced.
   const interval = Number(settings.slot_interval_minutes || 60)*minute;
@@ -33,7 +36,6 @@ function earlySessionError({ appointment, role, requested, now, duration, settin
     if (row.status==='now_serving') return 'Complete the current session before starting another.';
     if (row.status==='completed') {
       const actualEnd=new Date(row.service_end_at || '').getTime();
-      if (Number.isFinite(actualEnd) && now<actualEnd+bufferMs) return 'Preparation buffer from the previous session is still active.';
       if (!Number.isFinite(actualEnd) && row.date===appointment.date && scheduledTime(row)<=now) return 'Previous session end time requires review.';
       continue;
     }

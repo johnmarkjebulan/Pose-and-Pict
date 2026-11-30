@@ -19,6 +19,7 @@ const { arrivalError, earlyStartError, identityError, staffActionError } = requi
 const { nextEligibleBooking, validDuration } = require('../../utils/schedulingPolicy');
 const { scheduledTime } = require('../../utils/sessionSecurity');
 const { earlySessionError } = require('../../utils/earlyStartPolicy');
+const { preparationState, preparationDecision } = require('../../utils/preparationPolicy');
 const { requestError, newScheduleError, cleanReason, requestRecord, decisionRecord } = require('../../utils/reschedulePolicy');
 const { normalizeSettings } = require('../../utils/availabilityCore');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
@@ -250,8 +251,20 @@ router.patch('/:id/assigned-staff', authenticate, requireAdmin, async (req, res,
 
 // POST /api/appointments/:id/session/start — explicit operator confirmation.
 // Row lock prevents double-start from simultaneous Admin/Staff devices.
+async function recentCompleted(transaction) {
+  return Appointment.findAll({where:{status:'completed',service_end_at:{[Op.gte]:new Date(Date.now()-15*60000)}},attributes:['id','status','service_end_at'],transaction,...(transaction?{lock:transaction.LOCK.UPDATE}:{})});
+}
+router.get('/preparation/status', authenticate, requireStaffOrAdmin, async(req,res,next)=>{
+  try {
+    const settings=normalizeSettings(await StudioSettings.findByPk(1));
+    const [rows,ongoing]=await Promise.all([recentCompleted(),Appointment.count({where:{status:'now_serving'}})]);
+    const now=Date.now();const state=preparationState(rows,settings,now);
+    res.set('Cache-Control','no-store');res.json({preparation:{...state,token:req.user.role==='admin'?state.token:null,serverNow:now,ongoing:ongoing>0}});
+  }catch(err){next(err);}
+});
 async function startSession(req, res, next) {
   let usedEarlyStart = false;
+  let usedPreparationOverride = false;
   try {
     await autoCompleteDueSessions();
     const result = await sequelize.transaction(async (transaction) => {
@@ -259,6 +272,8 @@ async function startSession(req, res, next) {
       const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!appt) { const e = new Error('Booking not found.'); e.status = 404; throw e; }
       const earlyRequested = req.body?.early_start === true;
+      const preparationToken=req.body?.preparation_override_token ?? null;
+      if(preparationToken!==null && (req.user.role!=='admin' || typeof preparationToken!=='string' || preparationToken.length>180)){const e=new Error('Only an Admin may explicitly override preparation.');e.status=403;throw e;}
       if (earlyRequested && req.user.role !== 'admin') { const e = new Error('Only an Admin may start early.'); e.status = 403; throw e; }
       const error = sessionStartError(appt, dateKeyInTimeZone()) ||
         (earlyRequested ? null : earlyStartError(appt));
@@ -293,9 +308,13 @@ async function startSession(req, res, next) {
       const settings = normalizeSettings(await StudioSettings.findByPk(1, { transaction }));
       const reservations = earlyRequested ? await Appointment.findAll({ where: { [Op.or]: [{date:appt.date},{status:'completed',service_end_at:{[Op.gte]:new Date(Date.now()-15*60000)}}] }, transaction, lock:transaction.LOCK.UPDATE }) : [];
       const overrides = earlyRequested ? await Schedule.findAll({ where:{date:appt.date},transaction,lock:transaction.LOCK.UPDATE }) : [];
+      const completed=await recentCompleted(transaction);
       const startedAt = new Date();
+      const prep=preparationDecision(completed,settings,startedAt.getTime(),req.user.role,preparationToken);
+      if(prep.error)throw conflict(prep.error);
+      usedPreparationOverride=prep.overridden;
       if (startedAt.getTime() < scheduledTime(appt)) {
-        const earlyError = earlySessionError({appointment:appt,role:req.user.role,requested:earlyRequested,now:startedAt.getTime(),duration:durationMinutes,settings,reservations,overrides});
+        const earlyError = earlySessionError({appointment:appt,role:req.user.role,requested:earlyRequested,now:startedAt.getTime(),duration:durationMinutes,settings,reservations,overrides,preparationToken});
         if (earlyError) throw conflict(earlyError);
         usedEarlyStart = true;
       }
@@ -318,7 +337,7 @@ async function startSession(req, res, next) {
     });
     await notify(result.client_id, 'Ongoing Session', `Your photo session ${result.tracking_number} has started.`, 'booking', result.id, 'appointment');
     await notifyAdmins('Photo Session Started', `${req.user.name || 'A team member'} started ${result.tracking_number}.`, 'booking', result.id, 'appointment');
-    await logActivity(req, 'SESSION_STARTED', `Started photography session ${result.tracking_number}${usedEarlyStart ? ' (Admin early-start override)' : ''}`, result.id);
+    await logActivity(req, 'SESSION_STARTED', `Started photography session ${result.tracking_number}${usedEarlyStart ? ' (Admin early-start override)' : ''}${usedPreparationOverride ? ' (Admin confirmed preparation complete)' : ''}`, result.id);
     res.json({ appointment: await Appointment.findByPk(result.id, { include: appointmentInclude }) });
   } catch (err) { next(err); }
 }
@@ -328,6 +347,7 @@ router.post('/:id/session/start', authenticate, requireStaffOrAdmin, startSessio
 router.post('/:id/session/complete', authenticate, requireStaffOrAdmin, async (req, res, next) => {
   try {
     const result = await sequelize.transaction(async (transaction) => {
+      await lockQueue(transaction);
       const appt = await Appointment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!appt) { const e = new Error('Booking not found.'); e.status = 404; throw e; }
       if (appt.status !== 'now_serving') { const e = new Error('Only an ongoing photo session can be completed.'); e.status = 409; throw e; }
