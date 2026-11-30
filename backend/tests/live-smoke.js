@@ -11,7 +11,7 @@ const frontendBase = process.env.SMOKE_FRONTEND_URL || 'http://localhost:5173';
     [`${apiBase}/api/settings`, 200, 'Studio settings'],
     [`${apiBase}/api/packages`, 200, 'Public package catalog'],
     [`${apiBase}/api/packages/addons/list`, 200, 'Add-ons'],
-    [`${apiBase}/api/availability?date=${today}`, 200, 'Booking availability'],
+    [`${apiBase}/api/availability?date=${today}`, 401, 'Protected booking availability'],
     [`${apiBase}/api/public-stats`, 200, 'Public stats'],
     [`${apiBase}/api/appointments`, 401, 'Protected appointments'],
     [`${apiBase}/api/payments`, 401, 'Protected payments'],
