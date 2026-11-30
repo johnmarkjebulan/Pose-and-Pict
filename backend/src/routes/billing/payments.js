@@ -135,7 +135,7 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
     const cleanReference = String(reference_number || '').trim();
     if(cleanReference.length>100)throw problem('Reference number is too long.',400);
     if (!cleanReference) throw problem('Reference number is required',400);
-    const duplicateReference = await Payment.findOne({ where: { [Op.and]: [where(fn('LOWER',col('reference_number')),cleanReference.toLowerCase())], [Op.or]: [{ appointment_id: { [Op.ne]: appt.id } }, { status: { [Op.ne]: 'rejected' } }] }, transaction });
+    const duplicateReference = await Payment.findOne({ where: { [Op.and]: [where(fn('LOWER',fn('TRIM',col('reference_number'))),cleanReference.toLowerCase())], [Op.or]: [{ appointment_id: { [Op.ne]: appt.id } }, { status: { [Op.ne]: 'rejected' } }] }, transaction });
     if (duplicateReference) throw problem('This payment reference number was already submitted',409);
 
     const pending = await Payment.findOne({ where: { appointment_id: appt.id, status: { [Op.in]: SUBMISSION_STATUSES } }, transaction });
@@ -242,6 +242,32 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
     const terminalError=terminalPaymentError(appt,status);if(terminalError)throw problem(terminalError);
 
     if (status === 'verified') {
+      const reference = String(payment.reference_number || '').trim();
+
+      if (!reference) {
+        throw problem('Payment reference number is required before verification.', 409);
+      }
+
+      const duplicateVerified = await Payment.findOne({
+        where: {
+          id: { [Op.ne]: payment.id },
+          status: 'verified',
+          [Op.and]: [
+            where(
+              fn('LOWER', fn('TRIM', col('reference_number'))),
+              reference.toLowerCase()
+            )
+          ]
+        },
+        transaction
+      });
+
+      if (duplicateVerified) {
+        throw problem(
+          'This reference number belongs to another verified payment. Review both receipts before approval.',
+          409
+        );
+      }
       const otherVerified = Number(await Payment.sum('amount', {
         where: { appointment_id: appt.id, status: 'verified', id: { [Op.ne]: payment.id } }, transaction,
       })) || 0;
