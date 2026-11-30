@@ -2,6 +2,7 @@ import SessionStatus from "../../components/common/SessionStatus";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
+import { canShowConfirmation } from "../../components/common/BookingConfirmation";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import { appointmentsApi, packagesApi, settingsApi } from "../../services/api";
@@ -100,7 +101,7 @@ export default function ClientAppointments() {
   const renderAppt = (appt) => {
     const pkg = appt.package;
     const apptAddons = addons.filter(a => appt.addon_ids && appt.addon_ids.includes(a.id));
-    const showQR = ["verified","fully_paid"].includes(appt.payment_status) && ["confirmed", "rescheduled", "checked_in", "waiting", "now_serving"].includes(appt.status) && Boolean(appt.qr_payload);
+    const showQR = canShowConfirmation(appt);
     const qrValue = appt.qr_payload;
     const qrExpanded = expandedQR === appt.id;
     const cancelable = canCancel(appt);
@@ -230,7 +231,7 @@ export default function ClientAppointments() {
             )}
 
             {["confirmed", "rescheduled"].includes(appt.status) && !showQR && (
-              <div className="border border-amber-200 bg-amber-50 text-amber-800 p-3 rounded-xl text-xs">Booking QR will be available after confirmation. Your payment must be verified before check-in.</div>
+              <div className="border border-amber-200 bg-amber-50 text-amber-800 p-3 rounded-xl text-xs">Booking QR is currently unavailable. Refresh your booking details.</div>
             )}
             {/* CTA buttons */}
             {appt.payment_status === "payment_required" && (

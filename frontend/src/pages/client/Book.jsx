@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import { QRCodeSVG } from "qrcode.react";
+import BookingConfirmation, { canShowConfirmation } from "../../components/common/BookingConfirmation";
 import { packagesApi, appointmentsApi, settingsApi, paymentsApi, availabilityApi } from "../../services/api";
 import { studioToday } from "../../utils/date";
 import StudioPaymentQR from "../../components/common/StudioPaymentQR";
@@ -667,9 +668,9 @@ function ConfirmationStep({ appt }) {
 
       <div className="bg-white border border-gray-200 rounded-2xl p-4 flex flex-col items-center gap-3">
         <div className="text-gray-500 text-xs uppercase tracking-wider">Booking Check-in</div>
-        {(appt.status !== "confirmed" || !["verified","fully_paid"].includes(appt.payment_status)) && <p className="text-sm text-amber-700 text-center">The scannable QR will appear in My Bookings once the studio confirms your booking and payment.</p>}
-        {appt.status === "confirmed" && ["verified","fully_paid"].includes(appt.payment_status) && qrValue && <div className="pp-qr-paper bg-white border border-gray-100 rounded-xl p-3"><QRCodeSVG value={qrValue} size={140} fgColor="#111827" bgColor="#ffffff" level="M" /></div>}
-        <p className="text-gray-400 text-xs text-center leading-relaxed">Open My Bookings on session day for your current, verified QR code. Do not use an old screenshot after an account security reset.</p>
+        {!canShowConfirmation(appt) && <p className="text-sm text-amber-700 text-center">Your booking QR is currently unavailable. Please reopen My Bookings.</p>}
+        {canShowConfirmation(appt) && qrValue && <div className="pp-qr-paper bg-white border border-gray-100 rounded-xl p-3"><QRCodeSVG value={qrValue} size={140} fgColor="#111827" bgColor="#ffffff" level="M" /></div>}
+        <p className="text-gray-400 text-xs text-center leading-relaxed">Keep your booking QR for reference. Full payment verification is required before check-in. Do not use an old screenshot after an account security reset.</p>
       </div>
 
       </div>
@@ -783,11 +784,21 @@ export default function BookingWizard() {
     if (completed && createdAppt) return <ConfirmationStep appt={createdAppt} />;
     if (step === 3 && createdAppt) {
       return (
-        <PaymentStep
-          appt={createdAppt}
-          settings={settings}
-          onComplete={() => setCompleted(true)}
-        />
+        <>
+          {canShowConfirmation(createdAppt) && (
+            <div className="bg-white border border-gray-200 rounded-2xl p-4 mb-4">
+              <h3 className="text-center font-semibold mb-3">
+                Your Booking QR Code
+              </h3>
+              <BookingConfirmation appointment={createdAppt} />
+            </div>
+          )}
+          <PaymentStep
+            appt={createdAppt}
+            settings={settings}
+            onComplete={() => setCompleted(true)}
+          />
+        </>
       );
     }
     if (step === 3 && selectedPackage && selectedDate && selectedTime) {
