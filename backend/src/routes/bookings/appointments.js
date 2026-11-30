@@ -26,6 +26,7 @@ const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { dateKeyInTimeZone, hoursUntilAppointment, isValidDateKey } = require('../../utils/dateTime');
 const { getDateAvailability, assertSlotAvailable } = require('../../utils/availability');
 const { canAdminTransition, canClientRequest } = require('../../utils/appointmentState');
+const { noShowError } = require('../../utils/studioIntegrity');
 const { canAssignStaff, overlappingAssignment, RESERVED } = require('../../utils/staffAssignment');
 const { autoCompleteDueSessions } = require('../../services/appointmentLifecycle');
 const { PROCESSING, RELEASED, releaseError } = require('../../utils/photoReleasePolicy');
@@ -566,7 +567,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
       const settings = await StudioSettings.findByPk(1);
       const hoursRemaining = hoursUntilAppointment(appt.date, appt.time);
       const threshold = targetStatus === 'cancellation_requested'
-        ? Number(settings?.cancellation_hours || 24)
+        ? Number(settings?.cancellation_hours ?? 24)
         : Number(settings?.reschedule_hours ?? 48);
       if (targetStatus === 'cancellation_requested' && hoursRemaining < threshold) {
         return res.status(409).json({error: 'Cancellation requests must be made at least '+threshold+' hours before the appointment.'});
@@ -652,6 +653,15 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         await lockQueue(transaction);
         const current = await Appointment.findByPk(appt.id,{transaction,lock:transaction.LOCK.UPDATE});
         if (!current || current.status!==previousStatus || current.date!==appt.date || current.time!==appt.time) throw conflict('Appointment changed. Refresh and retry.');
+        if(targetStatus==='no_show'&&req.user.role==='admin'){
+          const settings=await StudioSettings.findByPk(1,{transaction});
+          const error=noShowError(current,settings?.grace_period_minutes);
+          if(error)throw conflict(error);
+        }
+        if(targetStatus==='cancellation_requested'&&req.user.role!=='admin'){
+          const settings=await StudioSettings.findByPk(1,{transaction});
+          if(hoursUntilAppointment(current.date,current.time)<Number(settings?.cancellation_hours??24))throw conflict('Cancellation request deadline has passed.');
+        }
         if (targetStatus==='reschedule_requested' && req.user.role!=='admin') {
           if (current.client_id!==req.user.id) throw conflict('Appointment ownership changed.');
           const error=requestError(current) || newScheduleError(current,req.body.preferred_date,req.body.preferred_time);

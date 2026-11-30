@@ -38,23 +38,24 @@ export default function AdminSchedules() {
         availabilityApi.getDate(selectedDate),
         schedulesApi.getAll(selectedDate),
       ]);
-      if(seq!==loadSequence.current)return;
+      if(seq!==loadSequence.current)return false;
       setAvailability(availabilityData);
       setOverrides(overrideData || []);
       setLastUpdated(new Date());
       if(manual)toast("Schedules refreshed.","success");
+      return true;
     } catch (err) {
       if(seq!==loadSequence.current)return;
       toast(err.message || "Failed to load studio availability.", "error");
       setAvailability(null);
-      setOverrides([]);
+      setOverrides([]);setLastUpdated(null);return false;
     } finally {
       if(seq===loadSequence.current)setLoading(false);
     }
   };
 
   useEffect(() => {
-    setLastUpdated(null);loadSchedules();
+    setLastUpdated(null);setAvailability(null);setOverrides([]);loadSchedules();
     return ()=>{loadSequence.current++;};
   }, [selectedDate]);
 
@@ -164,7 +165,7 @@ export default function AdminSchedules() {
   const changeVisibility=async(time,removed)=>{
     if(slotSaving||loading||availability?.date!==selectedDate)return;
     if(!window.confirm((removed?'Remove':'Restore')+' '+formatTime12(time)+' for '+selectedDate+'? Existing bookings will not be deleted.'))return;
-    setSlotSaving(true);try{await schedulesApi.setSlotVisibility(selectedDate,time,removed);await loadSchedules();toast(removed?'Time removed.':'Time restored.','success');}catch(e){toast(e.message||'Unable to change time slot.','error');}finally{setSlotSaving(false);}
+    setSlotSaving(true);try{await schedulesApi.setSlotVisibility(selectedDate,time,removed);const refreshed=await loadSchedules();toast(refreshed?(removed?'Time removed.':'Time restored.'):'Change saved. Refresh the calendar to confirm.','success');}catch(e){toast(e.message||'Unable to change time slot.','error');}finally{setSlotSaving(false);}
   };
   const removedSlots=overrides.filter(s=>s.time.startsWith('DEL:')).map(s=>s.time.slice(4)).sort();
   const formattedDate = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-PH", {
@@ -174,7 +175,7 @@ export default function AdminSchedules() {
     year: "numeric",
   });
 
-  const slots = availability?.slots || [];
+  const slots = availability?.date===selectedDate ? (availability.slots || []) : [];
   const calendarFade = useContentFade(`${selectedDate}:${loading}`, 320);
 
   return (

@@ -1,0 +1,5 @@
+import {bookingProgress} from '../../utils/bookingProgress.mjs';
+export default function BookingProgress({appointment}){
+ const progress=bookingProgress(appointment);if(!progress)return null;
+ return <section className="border rounded-xl p-3 my-3" aria-label="Booking progress"><h3 className="font-semibold text-sm mb-2">Booking Progress</h3>{progress.exception?<p className="text-xs text-gray-500">{progress.exception}. Check booking details for the current decision.</p>:<><ol className="flex flex-wrap gap-2">{progress.steps.map(step=><li key={step.label} aria-current={step.active?'step':undefined} className={`border rounded-full px-2.5 py-1 text-xs ${step.done?'text-emerald-700 border-emerald-300':step.active?'text-amber-700 border-amber-400 font-semibold':'text-gray-500 border-gray-200'}`}>{step.done?'✓ ':step.active?'● ':'○ '}{step.label}</li>)}</ol>{progress.waiting&&<p className="text-xs text-gray-500 mt-2">Checked in — waiting for the studio to start photography.</p>}{progress.legacy&&<p className="text-xs text-gray-500 mt-2">Photography completed. Historical photo-release confirmation is unavailable.</p>}</>}</section>;
+}

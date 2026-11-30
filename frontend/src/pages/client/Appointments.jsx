@@ -2,6 +2,7 @@ import PhotoRelease from "../../components/common/PhotoRelease";
 import {isProcessing,displayStatus} from "../../utils/photoRelease.mjs";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
 import SessionStatus from "../../components/common/SessionStatus";
+import BookingProgress from "../../components/common/BookingProgress";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { rescheduleDetails } from "../../utils/rescheduleDetails.mjs";
@@ -236,7 +237,7 @@ export default function ClientAppointments() {
               </div>
             </div>
 
-            <SessionStatus appointment={appt} />
+            <BookingProgress appointment={appt}/><SessionStatus appointment={appt} />
 
             {/* Check-in QR code */}
             {showQR && (

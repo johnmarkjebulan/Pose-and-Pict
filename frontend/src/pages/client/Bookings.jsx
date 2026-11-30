@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { PaymentStep } from "./Book";
 import { settingsApi, paymentsApi } from "../../services/api";
 import SessionStatus from "../../components/common/SessionStatus";
+import BookingProgress from "../../components/common/BookingProgress";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import BookingConfirmation, { canShowConfirmation } from "../../components/common/BookingConfirmation";
@@ -59,7 +60,7 @@ function BookingCard({ appt, onPayment, rejected }) {
           <StatusBadge status={displayStatus(appt)} />
         </div>
 
-        <div className="mb-3 empty:hidden"><SessionStatus appointment={appt} /></div>
+        <BookingProgress appointment={appt}/><div className="mb-3 empty:hidden"><SessionStatus appointment={appt} /></div>
         {/* Details grid */}
         <div className="grid grid-cols-2 gap-3 mb-4">
           <div className="bg-gray-50 rounded-xl p-3">

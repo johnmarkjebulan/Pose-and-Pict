@@ -3,9 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const multer = require('multer');
-const { Op } = require('sequelize');
+const { Op, where, fn, col } = require('sequelize');
+const { lockStudio, problem, paymentTotals } = require('../../utils/studioIntegrity');
 const { isFullSettlement } = require('../../utils/fullPayment');
-const { Payment, Appointment, Package, User, Notification } = require('../../models');
+const { sequelize, StudioSettings, Payment, Appointment, Package, User, Notification } = require('../../models');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { dateKeyInTimeZone, isValidDateKey } = require('../../utils/dateTime');
@@ -64,20 +65,12 @@ async function notifyClient(userId, title, message, paymentId) {
   }
 }
 
-async function recalculateAppointmentPayment(appt) {
+async function recalculateAppointmentPayment(appt, transaction) {
   const verifiedTotal = Number(await Payment.sum('amount', {
-    where: { appointment_id: appt.id, status: 'verified' },
+    where: { appointment_id: appt.id, status: 'verified' }, transaction,
   })) || 0;
-  const balance = Math.max(0, Number(appt.total_price) - verifiedTotal);
-  const pending = await Payment.count({ where: { appointment_id: appt.id, status: { [Op.in]: SUBMISSION_STATUSES } } });
-  const paymentStatus = balance === 0
-    ? 'fully_paid'
-    : verifiedTotal > 0
-      ? 'partially_paid'
-      : pending > 0
-        ? 'payment_submitted'
-        : 'payment_required';
-  await appt.update({ amount_paid: verifiedTotal, remaining_balance: balance, payment_status: paymentStatus });
+  const pending = await Payment.count({ where: { appointment_id: appt.id, status: { [Op.in]: SUBMISSION_STATUSES } }, transaction });
+  await appt.update(paymentTotals(appt.total_price,verifiedTotal,pending), { transaction });
 }
 
 router.get('/', authenticate, async (req, res, next) => {
@@ -94,37 +87,23 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
   try {
     if (req.user.role !== 'client') return res.status(403).json({ error: 'Client account required to submit a payment' });
     const { appointment_id, amount, reference_number, payment_date, notes } = req.body;
-    const appt = await Appointment.findByPk(appointment_id);
-    if (!appt) return res.status(404).json({ error: 'Appointment not found' });
-    if (appt.client_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
-    if (['cancelled', 'rejected', 'no_show', 'completed', 'now_serving', 'waiting', 'checked_in'].includes(appt.status)) return res.status(409).json({ error: 'Payments are disabled for this appointment' });
-
-    const numericAmount = Number(amount);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) return res.status(400).json({ error: 'Payment amount must be greater than zero' });
-    if (!isFullSettlement(numericAmount, appt.remaining_balance)) return res.status(400).json({ error: 'Pay the full outstanding amount in one transaction.' });
-
-    const cleanReference = String(reference_number || '').trim().slice(0, 100);
-    if (!cleanReference) return res.status(400).json({ error: 'Reference number is required' });
-    const duplicateReference = await Payment.findOne({ where: { reference_number: cleanReference, [Op.or]: [{ appointment_id: { [Op.ne]: appt.id } }, { status: { [Op.ne]: 'rejected' } }] } });
-    if (duplicateReference) return res.status(409).json({ error: 'This payment reference number was already submitted' });
-
-    const pending = await Payment.findOne({ where: { appointment_id: appt.id, status: { [Op.in]: SUBMISSION_STATUSES } } });
-    if (pending) return res.status(409).json({ error: 'This appointment already has a payment awaiting verification' });
-
-    const cleanDate = payment_date || dateKeyInTimeZone();
-    if (!isValidDateKey(cleanDate) || cleanDate > dateKeyInTimeZone()) return res.status(400).json({ error: 'Invalid payment date' });
-
-    if (!req.file) return res.status(400).json({ error: 'Upload a JPG, PNG or WebP payment screenshot (maximum 5 MB).' });
+    // Reject invalid proof and obvious ownership failures before touching storage.
+    const preliminary = await Appointment.findByPk(appointment_id);
+    if (!preliminary) throw problem('Appointment not found',404);
+    if (preliminary.client_id !== req.user.id) throw problem('Forbidden',403);
+    if (!isFullSettlement(amount, preliminary.remaining_balance)) throw problem('Pay the full outstanding amount in one transaction.',400);
+    let localFile = null, localReference = null, cloudReference = null;
+    let callbackFinished = false;
+    let committed;
+    try {
+    if (!req.file) throw problem('Upload a JPG, PNG or WebP payment screenshot (maximum 5 MB).',400);
     const extension = imageExtension(req.file.buffer);
     if (!extension || !['image/jpeg', 'image/png', 'image/webp'].includes(req.file.mimetype)) {
-      return res.status(400).json({ error: 'Payment proof must be a valid JPG, PNG or WebP image.' });
+      throw problem('Payment proof must be a valid JPG, PNG or WebP image.',400);
     }
 
     const type = 'full';
 
-    let localFile = null;
-    let localReference = null;
-    let cloudReference = null;
     if (req.file && process.env.STORAGE_DRIVER === 'supabase') {
       cloudReference = await getCloudProofStore().save(req.file.buffer);
     } else if (req.file) {
@@ -135,9 +114,30 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
       localReference = `local:${name}`;
     }
 
-    let payment;
-    try {
-      payment = await Payment.create({
+      committed = await sequelize.transaction(async transaction => {
+      await lockStudio(StudioSettings,transaction);
+    const appt = await Appointment.findByPk(appointment_id,{transaction,lock:transaction.LOCK.UPDATE});
+    if (!appt) throw problem('Appointment not found',404);
+    if (appt.client_id !== req.user.id) throw problem('Forbidden',403);
+    if (['cancelled', 'rejected', 'no_show', 'completed', 'now_serving', 'waiting', 'checked_in'].includes(appt.status)) throw problem('Payments are disabled for this appointment',409);
+
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) throw problem('Payment amount must be greater than zero',400);
+    if (!isFullSettlement(numericAmount, appt.remaining_balance)) throw problem('Pay the full outstanding amount in one transaction.',400);
+
+    const cleanReference = String(reference_number || '').trim();
+    if(cleanReference.length>100)throw problem('Reference number is too long.',400);
+    if (!cleanReference) throw problem('Reference number is required',400);
+    const duplicateReference = await Payment.findOne({ where: { [Op.and]: [where(fn('LOWER',col('reference_number')),cleanReference.toLowerCase())], [Op.or]: [{ appointment_id: { [Op.ne]: appt.id } }, { status: { [Op.ne]: 'rejected' } }] }, transaction });
+    if (duplicateReference) throw problem('This payment reference number was already submitted',409);
+
+    const pending = await Payment.findOne({ where: { appointment_id: appt.id, status: { [Op.in]: SUBMISSION_STATUSES } }, transaction });
+    if (pending) throw problem('This appointment already has a payment awaiting verification',409);
+
+    const cleanDate = payment_date || dateKeyInTimeZone();
+    if (!isValidDateKey(cleanDate) || cleanDate > dateKeyInTimeZone()) throw problem('Invalid payment date',400);
+
+    const payment = await Payment.create({
       appointment_id: appt.id,
       client_id: appt.client_id,
       amount: numericAmount,
@@ -149,19 +149,20 @@ router.post('/', authenticate, multipartProof, async (req, res, next) => {
       proof_data: null,
       status: 'payment_submitted',
       notes: String(notes || '').trim().slice(0, 2000) || null,
+      }, { transaction });
+    await recalculateAppointmentPayment(appt, transaction);
+    callbackFinished = true;
+    return {appt,payment,numericAmount};
       });
     } catch (err) {
-      if (localFile) await fs.promises.unlink(localFile).catch(() => {});
-
-      if (cloudReference) {
-        await getCloudProofStore().remove(cloudReference).catch(() => {
-          console.error('Cloud receipt cleanup failed');
-        });
+      // Cleanup on callback failure only; a lost COMMIT response may still have committed.
+      if(!callbackFinished){
+        if(localFile)await fs.promises.unlink(localFile).catch(()=>{});
+        if(cloudReference)await getCloudProofStore().remove(cloudReference).catch(()=>console.error('Cloud receipt cleanup failed'));
       }
       throw err;
     }
-
-    await recalculateAppointmentPayment(appt);
+    const {appt,payment,numericAmount}=committed;
     await notifyClient(appt.client_id, 'Payment Submitted', `Your payment of ₱${numericAmount.toLocaleString('en-PH')} for ${appt.tracking_number} is awaiting verification.`, payment.id);
     await notifyAdmins('New Payment Submitted', `${req.user.name || 'A client'} submitted ₱${numericAmount.toLocaleString('en-PH')} for ${appt.tracking_number}.`, 'payment', payment.id, 'payment');
     await logActivity(req, 'PAYMENT_UPLOAD', `Submitted ₱${numericAmount.toLocaleString('en-PH')} for ${appt.tracking_number}`, 'payment', payment.id);
@@ -212,23 +213,25 @@ router.get('/:id/proof', authenticate, async (req, res, next) => {
 
 router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
   try {
-    const payment = await Payment.findByPk(req.params.id);
-    if (!payment) return res.status(404).json({ error: 'Payment not found' });
     const status = req.body.status;
+    const {payment,appt}=await sequelize.transaction(async transaction=>{
+    await lockStudio(StudioSettings,transaction);
+    const payment = await Payment.findByPk(req.params.id,{transaction,lock:transaction.LOCK.UPDATE});
+    if (!payment) throw problem('Payment not found',404);
     const notes = String(req.body.notes || '').trim().slice(0, 2000) || null;
-    if (!['under_verification', 'verified', 'rejected'].includes(status)) return res.status(400).json({ error: 'Invalid payment status' });
-    if (payment.status === 'verified') return res.status(409).json({ error: 'Verified payments are final and cannot be changed' });
-    if (payment.status === 'rejected') return res.status(409).json({ error: 'Rejected payments are final; ask the client to submit a new proof' });
+    if (!['under_verification', 'verified', 'rejected'].includes(status)) throw problem('Invalid payment status',400);
+    if (payment.status === 'verified') throw problem('Verified payments are final and cannot be changed',409);
+    if (payment.status === 'rejected') throw problem('Rejected payments are final; ask the client to submit a new proof',409);
 
-    const appt = await Appointment.findByPk(payment.appointment_id);
-    if (!appt) return res.status(409).json({ error: 'The related appointment no longer exists' });
+    const appt = await Appointment.findByPk(payment.appointment_id,{transaction,lock:transaction.LOCK.UPDATE});
+    if (!appt) throw problem('The related appointment no longer exists',409);
 
     if (status === 'verified') {
       const otherVerified = Number(await Payment.sum('amount', {
-        where: { appointment_id: appt.id, status: 'verified', id: { [Op.ne]: payment.id } },
+        where: { appointment_id: appt.id, status: 'verified', id: { [Op.ne]: payment.id } }, transaction,
       })) || 0;
-      if (otherVerified + Number(payment.amount) > Number(appt.total_price) + 0.001) {
-        return res.status(409).json({ error: 'Verifying this payment would exceed the appointment total' });
+      if (Math.round(otherVerified*100) + Math.round(Number(payment.amount)*100) > Math.round(Number(appt.total_price)*100)) {
+        throw problem('Verifying this payment would exceed the appointment total',409);
       }
     }
 
@@ -237,8 +240,10 @@ router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
       notes,
       verified_by: FINAL_STATUSES.includes(status) ? req.user.id : null,
       verified_at: FINAL_STATUSES.includes(status) ? new Date() : null,
+    }, { transaction });
+    await recalculateAppointmentPayment(appt,transaction);
+    return {payment,appt};
     });
-    await recalculateAppointmentPayment(appt);
 
     const messages = {
       under_verification: ['Payment Under Review', `Your payment of ₱${Number(payment.amount).toLocaleString('en-PH')} is being reviewed.`],

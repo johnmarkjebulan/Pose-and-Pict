@@ -1,7 +1,9 @@
 const router = require('express').Router();
-const { sequelize, Package, Appointment, Addon } = require('../../models');
+const { sequelize, Package, Appointment, Addon, StudioSettings } = require('../../models');
 const { authenticate, requireAdmin } = require('../../middleware/auth');
 const { logActivity } = require('../../utils/activityLog');
+const {Op}=require('sequelize');
+const {lockStudio,problem,LIVE_STATUSES}=require('../../utils/studioIntegrity');
 
 const PACKAGE_FIELDS = ['name', 'description', 'price', 'duration', 'max_people', 'printed_photos', 'services', 'image_url', 'image_data'];
 const ADDON_FIELDS = ['name', 'description', 'price', 'active'];
@@ -164,14 +166,22 @@ router.post('/', authenticate, requireAdmin, async (req, res, next) => {
 
 router.patch('/:id', authenticate, requireAdmin, async (req, res, next) => {
   try {
-    const pkg = await Package.findByPk(req.params.id);
-    if (!pkg) return res.status(404).json({ error: 'Package not found' });
+    const pkg=await sequelize.transaction(async transaction=>{
+    await lockStudio(StudioSettings,transaction);
+    const pkg = await Package.findByPk(req.params.id,{transaction,lock:transaction.LOCK.UPDATE});
+    if (!pkg) throw problem('Package not found',404);
     const data = pick(req.body, PACKAGE_FIELDS);
     const error = validatePackage(data, { partial: true });
-    if (error) return res.status(400).json({ error });
+    if (error) throw problem(error,400);
     validatePackageImage(data);
-    if (!Object.keys(data).length) return res.status(400).json({ error: 'No valid fields supplied' });
-    await pkg.update(data);
+    if (!Object.keys(data).length) throw problem('No valid fields supplied',400);
+    if(data.duration!==undefined&&Number(data.duration)!==Number(pkg.duration)){
+      const count=await Appointment.count({where:{package_id:pkg.id,status:{[Op.in]:LIVE_STATUSES}},transaction});
+      if(count)throw problem('Existing reservations use this duration. Create a new package for the new duration instead.');
+    }
+    await pkg.update(data,{transaction});
+    return pkg;
+    });
     await logActivity(req, 'PACKAGE_UPDATE', `Updated package ${pkg.name}`, 'package', pkg.id);
     res.json({ package: pkg });
   } catch (err) { next(err); }

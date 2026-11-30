@@ -74,7 +74,7 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
   const wholeDayBlocked = Boolean(overrideMap.get(WHOLE_DAY)?.blocked);
   const generated = generateDefaultSlots(date, settings);
   const special = schedules
-    .filter((s) => !(s.toJSON ? s.toJSON() : s).blocked)
+    // Include blocked special starts for administration; they remain unavailable.
     .map((s) => (s.toJSON ? s.toJSON() : s).time)
     .filter(isValidTime);
   const removed = new Set(schedules.filter(s => removedTime(s.time)).map(s => s.time.slice(4)));

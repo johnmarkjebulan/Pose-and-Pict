@@ -1,3 +1,4 @@
+import {withReadDeadline} from '../utils/requestDeadline.mjs';
 // Same-origin API endpoint is handled by Vite's proxy in local development.
 // This works for localhost and for private LAN addresses on phones/tablets.
 const BASE = (import.meta.env.VITE_API_URL?.trim() || '/api').replace(/\/$/, '');
@@ -91,23 +92,27 @@ function normalizeSettings(settings) {
 async function req(method, path, body) {
   const token = getToken();
   const multipart = typeof FormData !== 'undefined' && body instanceof FormData;
-  let res;
-  try {
-    res = await fetch(`${BASE}${path}`, {
+  let res,payload,isJsonResponse;
+  const request=async signal=>{
+    const response = await fetch(`${BASE}${path}`, {
       method,
-      ...(method === 'GET' ? { cache: 'no-store' } : {}),
+      ...(method === 'GET' ? { cache: 'no-store', signal } : {}),
       headers: {
         ...(!multipart ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       ...(body !== undefined ? { body: multipart ? body : JSON.stringify(body) } : {}),
     });
-  } catch {
-    throw new ApiError('Cannot reach the server. Check that the backend is running and both devices are on the same network.', 0, null);
+    const json=(response.headers.get('content-type')||'').includes('application/json');
+    const data=json?await response.json():{};
+    return {response,json,data};
+  };
+  try{
+    const result=method==='GET'?await withReadDeadline(request):await request();
+    res=result.response;payload=result.data;isJsonResponse=result.json;
+  }catch(error){
+    throw new ApiError(error?.name==='ReadTimeout'||error?.name==='AbortError'?'Request timed out. Refresh and try again.':method==='GET'?'Cannot reach the server. Check your connection and retry.':'Request result could not be confirmed. Check the latest record before submitting again.',0,null);
   }
-
-  const isJsonResponse = (res.headers.get('content-type') || '').includes('application/json');
-  const payload = isJsonResponse ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
     if (res.status === 429) {
       const seconds = Number(res.headers.get('retry-after'));
