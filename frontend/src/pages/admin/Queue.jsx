@@ -9,7 +9,11 @@ import BookingScanner from "./Scanner";
 import SessionStatus from "../../components/common/SessionStatus";
 import { notificationTime, studioToday } from "../../utils/date";
 const bySchedule=(a,b)=>`${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`);
-const byQueue=(a,b)=>(a.queue_number??0)-(b.queue_number??0)||String(a.checked_in_at??"").localeCompare(String(b.checked_in_at??""))||bySchedule(a,b);
+const scheduled=a=>Date.parse(a.date+"T"+(String(a.time).length===5?a.time+":00":a.time)+"+08:00");
+const arrival=a=>{const n=Date.parse(a.checked_in_at||"");return Number.isFinite(n)?n:Number.MAX_SAFE_INTEGER;};
+const queueNumber=a=>Number(a.queue_number)>0?Number(a.queue_number):Number.MAX_SAFE_INTEGER;
+const byQueue=(a,b)=>scheduled(a)-scheduled(b)||arrival(a)-arrival(b)||queueNumber(a)-queueNumber(b)||String(a.id).localeCompare(String(b.id));
+const eligibleNow=a=>Number.isFinite(scheduled(a))&&scheduled(a)<=Date.now()&&["verified","fully_paid"].includes(a.payment_status)&&Number(a.total_price)>0&&Math.round(Number(a.amount_paid||0)*100)>=Math.round(Number(a.total_price)*100);
 export default function AdminQueue(){
   const {user}=useAuth(),{toast}=useToast();const isAdmin=user?.role==="admin";
   const staffOptions=useStaffOptions(isAdmin);
@@ -19,6 +23,7 @@ export default function AdminQueue(){
   const queueFade = useContentFade(date, 320);
   const confirmed=appointments.filter(a=>["confirmed","rescheduled"].includes(a.status)&&a.date===date).sort(bySchedule);
   const waiting=appointments.filter(a=>["waiting","checked_in"].includes(a.status)&&a.date===studioToday()).sort(byQueue);
+  const nextEligible=waiting.find(eligibleNow);
   const ongoing=appointments.filter(a=>a.status==="now_serving").sort(bySchedule);
   async function act(action,a){if(busy)return;
         if(action==="checkin" && !window.confirm(
@@ -32,6 +37,6 @@ export default function AdminQueue(){
     {!section.rows.length&&<p className="text-sm text-gray-500 py-6 text-center">{section.empty}</p>}{section.rows.map(a=><article key={a.id} className="pp-content-enter border border-gray-200 rounded-xl p-3 mb-3"><div className="font-semibold text-sm flex items-center gap-2"><PersonAvatar id={a.client?.id || a.client_id} name={a.client?.name}/>{a.client?.name||"Client"}</div><p className="text-xs text-gray-500 mt-1">{a.package?.name||"Photography session"}</p><p className="text-xs font-mono mt-1 break-all">{a.tracking_number}</p>
       {section.type==="checkin"?<p className="text-xs mt-2">{a.date} · {a.time}</p>:section.type==="start"?<><p className="text-sm font-semibold mt-2">Queue #{a.queue_number??"—"}</p><p className="text-xs text-gray-500">Checked in: {notificationTime(a.checked_in_at)||"—"}</p></>:<><p className="text-xs text-gray-500 mt-2">Started: {notificationTime(a.service_start_at)||"—"}</p><div className="my-2"><SessionStatus appointment={a}/></div></>}
       {isAdmin&&section.type!=="complete"?<StaffAssignment appointment={a} options={staffOptions} onChanged={updated=>setAppointments(rows=>rows.map(row=>row.id===updated.id?updated:row))}/>:<p className="text-xs text-gray-500 mt-2">Assigned staff: {assignedStaffName(a)}{!isAdmin&&assignedTo(a,user?.id)?" (You)":""}</p>}
-      <button type="button" disabled={busy||(!isAdmin&&section.type!=="checkin"&&!assignedTo(a,user?.id))||(section.type==="checkin"&&(a.date!==studioToday()||!["verified","fully_paid"].includes(a.payment_status)))||(section.type==="start"&&(ongoing.length>0||waiting[0]?.id!==a.id))} onClick={()=>act(section.type,a)} className="w-full mt-3 bg-gray-900 text-white rounded-lg py-2 text-xs font-semibold disabled:opacity-40">{section.type==="checkin"?"Check In":section.type==="start"?"Start Session":"Complete Session"}</button></article>)}
+      <button type="button" disabled={busy||(!isAdmin&&section.type!=="checkin"&&!assignedTo(a,user?.id))||(section.type==="checkin"&&(a.date!==studioToday()||!["verified","fully_paid"].includes(a.payment_status)))||(section.type==="start"&&(ongoing.length>0||nextEligible?.id!==a.id))} onClick={()=>act(section.type,a)} className="w-full mt-3 bg-gray-900 text-white rounded-lg py-2 text-xs font-semibold disabled:opacity-40">{section.type==="checkin"?"Check In":section.type==="start"?"Start Session":"Complete Session"}</button></article>)}
     </section>)}</div></div>;
 }

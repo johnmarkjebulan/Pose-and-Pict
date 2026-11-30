@@ -1,5 +1,6 @@
 const { dateKeyInTimeZone, isValidTime, weekdayKey, minutesFromTime, timeFromMinutes } = require('./dateTime');
 
+const { durationSlotError } = require('./schedulingPolicy');
 const WHOLE_DAY = 'ALL_DAY';
 const OCCUPYING_STATUSES = [
   'pending',
@@ -61,9 +62,9 @@ function generateDefaultSlots(date, settings) {
   return slots;
 }
 
-function computeDateAvailability(date, settingsInput, appointments = [], schedules = []) {
+function computeDateAvailability(date, settingsInput, appointments = [], schedules = [], { durationMinutes = null, now = Date.now() } = {}) {
   const settings = normalizeSettings(settingsInput);
-  const today = dateKeyInTimeZone();
+  const today = dateKeyInTimeZone(new Date(now));
   const overrideMap = new Map(schedules.map((s) => [s.time, s.toJSON ? s.toJSON() : s]));
   const wholeDayBlocked = Boolean(overrideMap.get(WHOLE_DAY)?.blocked);
   const generated = generateDefaultSlots(date, settings);
@@ -83,7 +84,8 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
     const capacity = Math.max(1, Number(override?.max_capacity || settings.slot_capacity));
     const booked = occupying.filter((a) => a.time === time).length;
     const slotRemaining = Math.max(0, capacity - booked);
-    const remaining = Math.max(0, Math.min(slotRemaining, dailyRemaining));
+    const reason = durationMinutes == null ? null : durationSlotError(date, time, durationMinutes, settings, occupying, schedules, now);
+    const remaining = reason ? 0 : Math.max(0, Math.min(slotRemaining, dailyRemaining, durationMinutes == null ? slotRemaining : 1));
     return {
       time,
       capacity,
@@ -91,6 +93,7 @@ function computeDateAvailability(date, settingsInput, appointments = [], schedul
       remaining,
       blocked,
       available: date >= today && !blocked && remaining > 0,
+      reason,
       source: override ? 'override' : 'default',
     };
   });

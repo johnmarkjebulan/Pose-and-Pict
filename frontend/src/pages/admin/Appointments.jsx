@@ -70,7 +70,7 @@ export default function Appointments() {
     }
     let active = true;
     setRescheduleLoading(true);
-    availabilityApi.getDate(rescheduleData.date, selected?.id)
+    availabilityApi.getDate(rescheduleData.date, selected?.id, selected?.package_id)
       .then((data) => {
         if (!active) return;
         setRescheduleSlots((data.slots || []).filter((slot) => slot.available));
@@ -82,7 +82,7 @@ export default function Appointments() {
       .catch(() => { if (active) setRescheduleSlots([]); })
       .finally(() => { if (active) setRescheduleLoading(false); });
     return () => { active = false; };
-  }, [showRescheduleInput, rescheduleData.date, selected?.id]);
+  }, [showRescheduleInput, rescheduleData.date, selected?.id, selected?.package_id]);
 
   const listFade = useContentFade(`${statusFilter}:${loading}`, 320);
   const detailFade = useContentFade(selected?.id, 350);

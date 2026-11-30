@@ -152,12 +152,17 @@ export const packagesApi = {
 };
 
 export const availabilityApi = {
-  getDate: (date, excludeAppointmentId = null) => {
+  getDate: (date, excludeAppointmentId = null, packageId = null) => {
     const params = new URLSearchParams({ date });
+    if (packageId) params.set("package_id", packageId);
     if (excludeAppointmentId) params.set('exclude_appointment_id', excludeAppointmentId);
     return req('GET', `/availability?${params.toString()}`).then((r) => r.availability);
   },
-  getMonth: (month) => req('GET', `/availability?month=${encodeURIComponent(month)}`).then((r) => r.availability),
+  getMonth: (month, packageId = null) => {
+    const params = new URLSearchParams({ month });
+    if (packageId) params.set('package_id', packageId);
+    return req('GET', '/availability?' + params.toString()).then(r => r.availability);
+  },
 };
 
 export const appointmentsApi = {

@@ -15,6 +15,7 @@ const {
 const { authenticate, requireAdmin, requireStaffOrAdmin } = require('../../middleware/auth');
 const { parseBookingQR, withClientQR, checkInError, sessionStartError } = require('../../utils/bookingQr');
 const { arrivalError, earlyStartError, identityError, staffActionError } = require('../../utils/sessionSecurity');
+const { nextEligibleBooking } = require('../../utils/schedulingPolicy');
 const { notifyAdmins } = require('../../utils/notifyAdmins');
 const { dateKeyInTimeZone, hoursUntilAppointment, isValidDateKey } = require('../../utils/dateTime');
 const { getDateAvailability, assertSlotAvailable } = require('../../utils/availability');
@@ -275,8 +276,9 @@ async function startSession(req, res, next) {
 
       const active = await Appointment.findOne({ where: { status: 'now_serving' }, transaction, lock: transaction.LOCK.UPDATE });
       if (active) throw conflict('Complete the current session before starting another.');
-      const first = await Appointment.findOne({ where: { date: appt.date, status: { [Op.in]: ['waiting','checked_in'] } }, order: [['queue_number','ASC'], ['checked_in_at','ASC'], ['time','ASC']], transaction, lock: transaction.LOCK.UPDATE });
-      if (first && first.id !== appt.id) throw conflict('Start the next client in queue first.');
+      const waitingRows = await Appointment.findAll({ where: { date: appt.date, status: { [Op.in]: ['waiting','checked_in'] } }, transaction, lock: transaction.LOCK.UPDATE });
+      const first = nextEligibleBooking(waitingRows);
+      if (first && first.id !== appt.id) throw conflict('Start the next eligible client by appointment schedule and arrival order first.');
       const startedAt = new Date();
       const pkg = await Package.findByPk(appt.package_id, { transaction, attributes: ['duration'] });
       const durationMinutes = Math.max(1, Number(pkg?.duration || 60));
@@ -389,7 +391,7 @@ router.post('/', authenticate, async (req, res, next) => {
           throw err;
         }
 
-        const availability = await getDateAvailability(date, { transaction });
+        const availability = await getDateAvailability(date, { transaction, packageId: package_id });
         assertSlotAvailable(availability, time);
 
         const addonTotal = addons.reduce((sum, addon) => sum + Number(addon.price), 0);
@@ -479,7 +481,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         const newDate = req.body.date;
         const newTime = req.body.time;
         if (!newDate || !newTime) return res.status(400).json({ error: 'New date and time are required for rescheduling' });
-        const availability = await getDateAvailability(newDate, { excludeAppointmentId: appt.id });
+        const availability = await getDateAvailability(newDate, { excludeAppointmentId: appt.id, packageId: appt.package_id });
         assertSlotAvailable(availability, newTime);
         updateData.date = newDate;
         updateData.time = newTime;
@@ -503,7 +505,7 @@ router.patch('/:id', authenticate, async (req, res, next) => {
         await lockQueue(transaction);
         const current = await Appointment.findByPk(appt.id, { transaction, lock: transaction.LOCK.UPDATE });
         if (!current || current.status !== previousStatus || current.date !== appt.date || current.time !== appt.time) throw conflict('Appointment changed. Refresh and retry.');
-        const availability = await getDateAvailability(updateData.date, { excludeAppointmentId: appt.id, transaction });
+        const availability = await getDateAvailability(updateData.date, { excludeAppointmentId: appt.id, transaction, packageId: current.package_id });
         assertSlotAvailable(availability, updateData.time);
         await current.update(updateData, { transaction });
         if (updateData.date !== appt.date || updateData.time !== appt.time) {

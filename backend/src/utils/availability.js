@@ -1,5 +1,20 @@
 const { Op } = require('sequelize');
-const { Appointment, Schedule, StudioSettings } = require('../models');
+const { Appointment, Schedule, StudioSettings, Package } = require('../models');
+const { validDuration } = require('./schedulingPolicy');
+async function getPackageDuration(packageId, transaction) {
+  if (packageId == null) return null;
+  if (typeof packageId !== 'string' || !/^[0-9a-f-]{36}$/i.test(packageId)) {
+    const err = new Error('Invalid package ID.'); err.status = 400; throw err;
+  }
+  const pkg = await Package.findByPk(packageId, { attributes: ['id','duration'], transaction });
+  if (!pkg || !validDuration(pkg.duration)) {
+    const err = new Error('Package duration is unavailable.'); err.status = 409; throw err;
+  }
+  return Number(pkg.duration);
+}
+function durationInclude(durationMinutes) {
+  return durationMinutes == null ? [] : [{ model: Package, as: 'package', attributes: ['duration'], required: false }];
+}
 const {
   dateKeyInTimeZone,
   isValidDateKey,
@@ -17,7 +32,7 @@ async function getSettings(transaction) {
   return settings;
 }
 
-async function getDateAvailability(date, { excludeAppointmentId = null, transaction = null } = {}) {
+async function getDateAvailability(date, { excludeAppointmentId = null, transaction = null, packageId = null } = {}) {
   if (!isValidDateKey(date)) {
     const err = new Error('Invalid date. Use YYYY-MM-DD.');
     err.status = 400;
@@ -25,17 +40,18 @@ async function getDateAvailability(date, { excludeAppointmentId = null, transact
   }
 
   const settings = await getSettings(transaction);
+  const durationMinutes = await getPackageDuration(packageId, transaction);
   const appointmentWhere = { date };
   if (excludeAppointmentId) appointmentWhere.id = { [Op.ne]: excludeAppointmentId };
 
   const [appointments, schedules] = await Promise.all([
-    Appointment.findAll({ where: appointmentWhere, attributes: ['id', 'time', 'status'], transaction }),
+    Appointment.findAll({ where: appointmentWhere, attributes: ['id', 'time', 'status'], include: durationInclude(durationMinutes), transaction }),
     Schedule.findAll({ where: { date }, transaction }),
   ]);
-  return computeDateAvailability(date, settings, appointments, schedules);
+  return computeDateAvailability(date, settings, appointments, schedules, { durationMinutes });
 }
 
-async function getMonthAvailability(month, { transaction = null } = {}) {
+async function getMonthAvailability(month, { transaction = null, packageId = null } = {}) {
   if (!/^\d{4}-\d{2}$/.test(String(month || ''))) {
     const err = new Error('Invalid month. Use YYYY-MM.');
     err.status = 400;
@@ -51,11 +67,13 @@ async function getMonthAvailability(month, { transaction = null } = {}) {
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   const start = `${month}-01`;
   const end = `${month}-${String(lastDay).padStart(2, '0')}`;
+  const durationMinutes = await getPackageDuration(packageId, transaction);
   const settings = await getSettings(transaction);
   const [appointments, schedules] = await Promise.all([
     Appointment.findAll({
       where: { date: { [Op.between]: [start, end] } },
       attributes: ['id', 'date', 'time', 'status'],
+      include: durationInclude(durationMinutes),
       transaction,
     }),
     Schedule.findAll({ where: { date: { [Op.between]: [start, end] } }, transaction }),
@@ -80,6 +98,7 @@ async function getMonthAvailability(month, { transaction = null } = {}) {
       settings,
       apptsByDate.get(date) || [],
       schedulesByDate.get(date) || [],
+      { durationMinutes },
     );
     days.push({
       date,
@@ -119,7 +138,7 @@ function assertSlotAvailable(availability, time) {
     throw err;
   }
   if (!slot.available) {
-    const err = new Error(slot.blocked ? 'The selected time is blocked.' : 'The selected time is fully booked.');
+    const err = new Error(slot.blocked ? 'The selected time is blocked.' : (slot.reason || 'The selected time is fully booked.'));
     err.status = 409;
     throw err;
   }

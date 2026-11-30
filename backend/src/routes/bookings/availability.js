@@ -7,10 +7,10 @@ router.get('/', authenticate, async (req, res, next) => {
   try {
     if (req.query.date) {
       const excludeAppointmentId = req.user.role === 'admin' ? (req.query.exclude_appointment_id || null) : null;
-      return res.json({ availability: await getDateAvailability(req.query.date, { excludeAppointmentId }) });
+      return res.json({ availability: await getDateAvailability(req.query.date, { excludeAppointmentId, packageId: req.query.package_id ?? null }) });
     }
     if (req.query.month) {
-      return res.json({ availability: await getMonthAvailability(req.query.month) });
+      return res.json({ availability: await getMonthAvailability(req.query.month, { packageId: req.query.package_id ?? null }) });
     }
     return res.status(400).json({ error: 'Provide date=YYYY-MM-DD or month=YYYY-MM' });
   } catch (err) {

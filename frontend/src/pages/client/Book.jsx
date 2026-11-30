@@ -121,7 +121,7 @@ function PackageStep({ selected, onSelect }) {
 
 // ── Schedule Step ─────────────────────────────────────────────────────────
 
-function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }) {
+function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime, packageId }) {
   const now = new Date();
   const todayKey = studioToday();
   const [currentMonth, setCurrentMonth] = useState(() => selectedDate ? new Date(selectedDate + "T12:00:00") : new Date(now.getFullYear(), now.getMonth(), 1));
@@ -140,7 +140,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }
   useEffect(() => {
     let active = true;
     setLoadingCal(true);
-    availabilityApi.getMonth(monthKey)
+    availabilityApi.getMonth(monthKey, packageId)
       .then((result) => {
         if (!active) return;
         setMonthDays(Object.fromEntries((result.days || []).map((day) => [day.date, day])));
@@ -148,7 +148,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }
       .catch(() => { if (active) setMonthDays({}); })
       .finally(() => { if (active) setLoadingCal(false); });
     return () => { active = false; };
-  }, [monthKey]);
+  }, [monthKey, packageId]);
 
   useEffect(() => {
     if (!selectedDate) {
@@ -157,12 +157,16 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }
     }
     let active = true;
     setLoadingSlots(true);
-    availabilityApi.getDate(selectedDate)
-      .then((result) => { if (active) setSelectedAvailability(result); })
+    availabilityApi.getDate(selectedDate, null, packageId)
+      .then((result) => {
+        if (!active) return;
+        setSelectedAvailability(result);
+        if (selectedTime && !result.slots?.some(slot => slot.time === selectedTime && slot.available)) onSelectTime("");
+      })
       .catch(() => { if (active) setSelectedAvailability(null); })
       .finally(() => { if (active) setLoadingSlots(false); });
     return () => { active = false; };
-  }, [selectedDate]);
+  }, [selectedDate, packageId]);
 
   const isCurrentOrPastMonth = monthKey <= todayKey.slice(0, 7);
   const prevMonth = () => {
@@ -258,7 +262,7 @@ function ScheduleStep({ selectedDate, selectedTime, onSelectDate, onSelectTime }
                     className={`min-h-[52px] px-3 py-2 rounded-xl border-2 text-sm text-center transition-all font-semibold ${isSel ? "border-gray-900 bg-gray-900 text-white" : slot.available ? "border-gray-200 bg-white hover:border-gray-400 text-gray-800" : "border-gray-100 bg-gray-50 text-gray-300 cursor-not-allowed"}`}>
                     <span className="block">{slot.time}</span>
                     <span className={`block text-[10px] mt-0.5 ${isSel ? "text-white/70" : slot.available ? "text-gray-400" : "text-gray-300"}`}>
-                      {slot.blocked ? "Blocked" : slot.available ? `${slot.remaining} left` : "Full"}
+                      {slot.blocked ? "Blocked" : slot.available ? `${slot.remaining} left` : (slot.reason || "Full")}
                     </span>
                   </button>
                 );
@@ -832,13 +836,14 @@ export default function BookingWizard() {
           selectedTime={selectedTime}
           onSelectDate={setSelectedDate}
           onSelectTime={setSelectedTime}
+          packageId={selectedPackage?.id}
         />
       );
     }
     return (
       <PackageStep
         selected={selectedPackage}
-        onSelect={(p) => { if (selectedPackage?.id !== p.id) { setSelectedPackage(p); setSelectedAddonIds([]); setAddonObjects([]); setNumPeople(n => Math.min(n, p.max_people)); } }}
+        onSelect={(p) => { if (selectedPackage?.id !== p.id) { setSelectedPackage(p); setSelectedDate(""); setSelectedTime(""); setSelectedAddonIds([]); setAddonObjects([]); setNumPeople(n => Math.min(n, p.max_people)); } }}
       />
     );
   };
