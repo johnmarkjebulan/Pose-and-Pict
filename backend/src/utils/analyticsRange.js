@@ -37,11 +37,25 @@ function summarize(range, appointments, payments) {
     if (!packages.has(id)) packages.set(id, { id, name: a.package?.name || 'Unknown package', bookings: 0 });
     packages.get(id).bookings++;
   }
+  // Revenue is attributed using the payment's appointment, not the appointment-date filter.
+  // Group by stable package ID; prices are never multiplied from the current package catalog.
+  const paidPackages = new Map();
   let totalCents = 0;
   for (const p of verified) {
     const cents = Math.round(Number(p.amount) * 100);
     if (!Number.isFinite(cents)) continue;
     totalCents += cents;
+    const appointment = p.appointment;
+    const id = appointment?.package_id || null;
+    if (!paidPackages.has(id)) paidPackages.set(id, {
+      id, name: appointment?.package?.name || (id ? 'Unnamed package' : 'Unknown package'),
+      cents: 0, paidIds: new Set(), paymentCount: 0,
+    });
+    const group = paidPackages.get(id);
+    group.cents += cents;
+    group.paymentCount++;
+    const bookingId = p.appointment_id || appointment?.id;
+    if (bookingId) group.paidIds.add(bookingId);
     const key = bucketKey(dateKeyInTimeZone(new Date(p.verified_at || p.createdAt || p.created_at)));
     const bucket = buckets.get(key);
     if (bucket) bucket.revenue += cents;
@@ -51,6 +65,10 @@ function summarize(range, appointments, payments) {
     totalAppts: appts.length, completedAppts: appts.filter(a => a.status === 'completed').length,
     cancelledAppts: appts.filter(a => a.status === 'cancelled').length,
     totalRevenue: totalCents / 100,
+    packageRevenue: [...paidPackages.values()].map(group => ({
+      id: group.id, name: group.name, revenue: group.cents / 100,
+      paidBookings: group.paidIds.size, paymentCount: group.paymentCount,
+    })).sort((a,b) => b.revenue - a.revenue || a.name.localeCompare(b.name) || String(a.id).localeCompare(String(b.id))),
     daily: [...buckets.values()].map(b => ({ ...b, revenue: b.revenue / 100 })),
     packageData: [...packages.values()].sort((a,b) => b.bookings - a.bookings || a.name.localeCompare(b.name)),
   };

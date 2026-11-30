@@ -15,7 +15,9 @@ router.get('/', authenticate, requireAdmin, async (req, res, next) => {
         include: [{ model: Package, as: 'package', attributes: ['name'] }],
       }),
       Payment.findAll({
-        attributes: ['amount', 'status', 'verified_at', 'createdAt'],
+        attributes: ['amount', 'status', 'verified_at', 'createdAt', 'appointment_id'],
+        include: [{ model: Appointment, as: 'appointment', attributes: ['id','package_id'], required: false,
+          include: [{ model: Package, as: 'package', attributes: ['name'], required: false }] }],
         where: { status: 'verified', [Op.or]: [{ verified_at: period }, { verified_at: null, createdAt: period }] },
       }),
     ]);
