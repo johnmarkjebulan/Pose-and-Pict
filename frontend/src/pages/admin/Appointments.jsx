@@ -1,3 +1,4 @@
+import { useRef as useAppointmentDialogRef } from "react";
 import {SlotTimeEntry} from "../../components/common/EditableTime";
 import {useOperatorWorkload} from "../../components/common/OperatorWorkload";
 import { formatTime12 } from "../../utils/timeDisplay.mjs";
@@ -14,7 +15,7 @@ import {displayStatus} from "../../utils/photoRelease.mjs";
 import { StatusBadge } from "../../components/common/StatusBadge";
 import { useToast } from "../../contexts/ToastContext";
 
-import { APPOINTMENT_FILTERS, matchesAppointmentFilter } from "../../utils/appointmentFilters.mjs";
+import { matchesAppointmentFilter } from "../../utils/appointmentFilters.mjs";
 
 function statusBorderColor(status) {
   const map = {
@@ -41,7 +42,11 @@ export default function Appointments() {
   const operatorState=useOperatorWorkload();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("upcoming");
+  const [query, setQuery] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const appointmentDialogRef = useAppointmentDialogRef(null);
   const [selected, setSelected] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [rescheduleData, setRescheduleData] = useState({ date: "", time: "" });
@@ -105,7 +110,114 @@ export default function Appointments() {
 
   const listFade = useContentFade(`${statusFilter}:${loading}`, 320);
   const detailFade = useContentFade(selected?.id, 350);
-  const filtered = appointments.filter(a => matchesAppointmentFilter(a.status, statusFilter));
+  const todayParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+
+  const datePart = type =>
+    todayParts.find(part => part.type === type)?.value;
+
+  const today = [
+    datePart("year"),
+    datePart("month"),
+    datePart("day")
+  ].join("-");
+
+  const bookingDate = a =>
+    String(a.date || "").slice(0, 10);
+
+  const isOverdue = a =>
+    matchesAppointmentFilter(a.status, "upcoming") &&
+    Boolean(bookingDate(a)) &&
+    bookingDate(a) < today;
+
+  const matchesCategory = (a, key) => {
+    if (key === "all") return true;
+
+    if (key === "needs-attention") {
+      return (
+        matchesAppointmentFilter(a.status, "pending") ||
+        matchesAppointmentFilter(a.status, "requests") ||
+        isOverdue(a)
+      );
+    }
+
+    if (key === "upcoming") {
+      return (
+        matchesAppointmentFilter(a.status, "upcoming") &&
+        !isOverdue(a)
+      );
+    }
+
+    if (key === "history") {
+      return (
+        matchesAppointmentFilter(a.status, "completed") ||
+        matchesAppointmentFilter(a.status, "cancelled")
+      );
+    }
+
+    return matchesAppointmentFilter(a.status, key);
+  };
+
+  const adminFilters = [
+    { key: "upcoming", label: "Upcoming" },
+    { key: "needs-attention", label: "Needs Attention" },
+    { key: "in-progress", label: "In Progress" },
+    { key: "history", label: "History" },
+    { key: "all", label: "All" }
+  ];
+
+  const search = query.trim().toLowerCase();
+
+  const scheduleKey = a =>
+    bookingDate(a) + "T" + String(a.time || "");
+
+  const filtered = appointments
+    .filter(a =>
+      matchesCategory(a, statusFilter) &&
+      (!dateFilter || bookingDate(a) === dateFilter) &&
+      (!search || [
+        a.tracking_number,
+        a.client?.name,
+        a.client?.email,
+        a.package?.name,
+        assignedStaffName(a)
+      ].some(value =>
+        String(value || "").toLowerCase().includes(search)
+      ))
+    )
+    .sort((a, b) => {
+      const order = scheduleKey(a).localeCompare(scheduleKey(b));
+
+      return ["history", "all"].includes(statusFilter)
+        ? -order
+        : order;
+    });
+
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+
+  const visible = filtered.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
+  useEffect(() => {
+    if (selected?.id && appointmentDialogRef.current &&
+        !appointmentDialogRef.current.open) {
+      appointmentDialogRef.current.showModal();
+    }
+  }, [selected?.id]);
+
+  function openAppointment(appt) {
+    setSelected(appt);
+    setShowRescheduleInput(false);
+    setRescheduleData({ date: "", time: "" });
+  }
 
   async function doAction(id, status, extra = {}) {
     if(actionLoading)return;
@@ -269,16 +381,45 @@ export default function Appointments() {
 
   return (
     <div className="max-w-screen-xl mx-auto">
-      <h1 className="text-2xl font-bold mb-6">Appointments</h1>
+      <h1 className="text-2xl font-bold mb-1">Appointments</h1>
+      <p className="text-sm text-gray-500 mb-6">
+        Manage studio bookings and appointment schedules.
+      </p>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        {adminFilters.filter(f => f.key !== "all").map(f => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => {
+              setStatusFilter(f.key);
+              setPage(1);
+            }}
+            aria-pressed={statusFilter === f.key}
+            className={`text-left rounded-2xl border bg-white p-4 transition-colors ${
+              statusFilter === f.key
+                ? "border-amber-500"
+                : "border-gray-200"
+            }`}
+          >
+            <p className="text-xs text-gray-500">{f.label}</p>
+            <p className="text-2xl font-semibold text-gray-900 mt-2">
+              {appointments.filter(a =>
+                matchesCategory(a, f.key)
+              ).length}
+            </p>
+          </button>
+        ))}
+      </div>
 
       {/* Status Filter Tabs */}
       <div className="flex flex-wrap gap-2 mb-4">
-        {APPOINTMENT_FILTERS.map(({ key, label }) => (
+        {adminFilters.map(({ key, label }) => (
           <button
             key={key}
             type="button"
             aria-pressed={statusFilter === key}
-            onClick={() => setStatusFilter(key)}
+            onClick={() => { setStatusFilter(key); setPage(1); }}
             className={`px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
               statusFilter === key
                 ? "bg-gray-900 text-white border-gray-900"
@@ -291,9 +432,125 @@ export default function Appointments() {
       </div>
 
 
-      <div className="flex flex-col xl:flex-row gap-6">
+      <div className="flex flex-col sm:flex-row gap-3 mb-4">
+        <input
+          type="search"
+          aria-label="Search appointments"
+          placeholder="Search client, tracking number or package"
+          value={query}
+          onChange={e => {
+            setQuery(e.target.value);
+            setPage(1);
+          }}
+          className="flex-1 min-w-0 bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"
+        />
+
+        <input
+          type="date"
+          aria-label="Filter appointment date"
+          value={dateFilter}
+          onChange={e => {
+            setDateFilter(e.target.value);
+            setPage(1);
+          }}
+          className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"
+        />
+
+        {(query || dateFilter) && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setDateFilter("");
+              setPage(1);
+            }}
+            className="border border-gray-200 rounded-xl px-4 py-2 text-sm"
+          >
+            Clear Filters
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-4">
+        <div className="space-y-3 lg:hidden">
+          {visible.map(appt => (
+            <button
+              key={appt.id}
+              type="button"
+              onClick={() => openAppointment(appt)}
+              className="w-full text-left bg-white border border-gray-200 rounded-2xl p-4 space-y-3"
+            >
+              <div className="flex justify-between items-start gap-3">
+                <span className="font-mono text-xs text-gray-500">
+                  {appt.tracking_number}
+                </span>
+                <StatusBadge status={displayStatus(appt)} />
+              </div>
+
+              <div className="flex items-center gap-3">
+                <PersonAvatar
+                  id={appt.client?.id || appt.client_id}
+                  name={appt.client?.name}
+                />
+
+                <div className="min-w-0">
+                  <p className="font-semibold break-words text-gray-900">
+                    {appt.client?.name || "-"}
+                  </p>
+                  <p className="text-xs text-gray-500 break-all">
+                    {appt.client?.email}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <p className="text-xs text-gray-500">Schedule</p>
+                  <p className="font-medium">{appt.date}</p>
+                  <p>{formatTime12(appt.time) || "-"}</p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-gray-500">Package</p>
+                  <p className="font-medium">
+                    {appt.package?.name || "-"}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {assignedStaffName(appt)}
+                  </p>
+                </div>
+              </div>
+
+              {isOverdue(appt) && (
+                <p className="text-xs font-medium text-red-500">
+                  Appointment date has passed
+                </p>
+              )}
+
+              <div className="flex flex-wrap justify-between items-center gap-2 border-t border-gray-200 pt-3">
+                <StatusBadge status={appt.payment_status} />
+                <span className="text-xs font-semibold text-gray-700">
+                  View Appointment
+                </span>
+              </div>
+            </button>
+          ))}
+
+          {loading && (
+            <p className="py-8 text-center text-gray-500">
+              Loading appointments...
+            </p>
+          )}
+
+          {!loading && visible.length === 0 && (
+            <p className="py-8 text-center text-gray-500">
+              No appointments found.
+            </p>
+          )}
+        </div>
+
         {/* Table */}
-        <div ref={listFade} className="flex-1 min-w-0 overflow-x-auto rounded-xl border border-gray-200 bg-white">
+        <div ref={listFade} className="hidden lg:block min-w-0 overflow-x-auto rounded-xl border border-gray-200 bg-white">
           {loading ? (
             <div className="text-center py-16 text-gray-400">Loading...</div>
           ) : filtered.length === 0 ? (
@@ -316,7 +573,7 @@ export default function Appointments() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((appt) => (
+                {visible.map((appt) => (
                   <tr
                     key={appt.id}
                     onClick={() => {
@@ -373,19 +630,60 @@ export default function Appointments() {
           )}
         </div>
 
+        <div className="flex flex-wrap justify-between items-center gap-3 text-sm text-gray-500">
+          <span>
+            Showing {filtered.length ? (currentPage - 1) * pageSize + 1 : 0}
+            {" - "}
+            {Math.min(currentPage * pageSize, filtered.length)}
+            {" of "}{filtered.length}
+          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setPage(currentPage - 1)}
+              className="border border-gray-200 rounded-lg px-3 py-2 disabled:opacity-40"
+            >
+              Previous
+            </button>
+
+            <span>{currentPage} / {pageCount}</span>
+
+            <button
+              type="button"
+              disabled={currentPage >= pageCount}
+              onClick={() => setPage(currentPage + 1)}
+              className="border border-gray-200 rounded-lg px-3 py-2 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+
         {/* Detail Panel */}
         {selected && (
-          <div ref={detailFade} className="w-full xl:w-80 flex-shrink-0 bg-white border border-gray-200 rounded-xl shadow-sm p-4 sm:p-5 self-start xl:sticky xl:top-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold text-gray-800">Appointment Detail</h2>
+          <dialog
+            ref={appointmentDialogRef}
+            aria-labelledby="appointment-details-title"
+            onCancel={e => {
+              e.preventDefault();
+              if (!actionLoading) setSelected(null);
+            }}
+            className="fixed inset-0 m-auto w-full max-w-none max-h-none sm:max-w-xl xl:mr-4 bg-white text-gray-900 p-0 border-0 sm:border sm:border-gray-200 sm:rounded-2xl backdrop:bg-black/70 overflow-hidden"
+          >
+          <div ref={detailFade} className="flex flex-col h-[100dvh] sm:h-auto sm:max-h-[90dvh]">
+            <div className="flex shrink-0 items-center justify-between border-b border-gray-200 p-4">
+              <h2 id="appointment-details-title" className="font-semibold text-gray-800">Appointment Details</h2>
               <button
-                onClick={() => setSelected(null)}
+                type="button" aria-label="Close appointment details" disabled={actionLoading} onClick={() => setSelected(null)}
                 className="text-gray-400 hover:text-gray-600 text-lg leading-none"
               >
                 ×
               </button>
             </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4">
             <div className="font-mono text-lg font-bold text-gray-900 mb-4">
               {selected.tracking_number}
             </div>
@@ -462,8 +760,18 @@ export default function Appointments() {
             </div>
 
             <StaffAssignment appointment={selected} options={staffOptions} operatorState={operatorState} onChanged={updated=>{setSelected(current=>current?.id===updated.id?updated:current);setAppointments(rows=>rows.map(row=>row.id===updated.id?updated:row));}} />
-            {renderActions(selected)}
+            </div>
+
+            <div
+              className="shrink-0 max-h-[45dvh] overflow-y-auto bg-white border-t border-gray-200 px-4 pt-1 pb-4"
+              style={{
+                paddingBottom: "max(1rem, env(safe-area-inset-bottom))"
+              }}
+            >
+              {renderActions(selected)}
+            </div>
           </div>
+          </dialog>
         )}
       </div>
     </div>
