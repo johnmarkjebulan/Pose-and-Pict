@@ -181,17 +181,7 @@ export default function AdminPayments() {
 
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row gap-3">
-          <input
-            type="search"
-            aria-label="Search payments"
-            placeholder="Search client, tracking number or reference"
-            value={query}
-            onChange={e => {
-              setQuery(e.target.value);
-              setPage(1);
-            }}
-            className="flex-1 min-w-0 bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm"
-          />
+          
 
           <input
             type="date"
