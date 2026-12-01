@@ -12,7 +12,7 @@ function paymentProtection(a,rows){
 function holdDeadline(a,rows,rollout=ROLLOUT_AT){
   if(!ELIGIBLE.includes(a.status)||a.checked_in_at||paymentProtection(a,rows)!=='unpaid')return null;
   let t=stamp(a.createdAt??a.created_at),cutoff=stamp(rollout);
-  if(!Number.isFinite(t)||!Number.isFinite(cutoff)||t<cutoff)return null;
+  if(!Number.isFinite(t)||!Number.isFinite(cutoff))return null;
   for(const p of rows){const reviewed=stamp(p.verified_at);if(!Number.isFinite(reviewed))return null;t=Math.max(t,reviewed);}
   return t+HOLD_MS;
 }

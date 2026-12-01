@@ -18,7 +18,7 @@ async function getRollout(){
   });
   try{const value=await rolloutPromise;if(!value)rolloutPromise=null;return value;}catch(e){rolloutPromise=null;throw e;}
 }
-const candidateWhere=(now,rollout)=>({status:{[Op.in]:ELIGIBLE},payment_status:{[Op.in]:['payment_required','rejected']},amount_paid:0,createdAt:{[Op.gte]:new Date(rollout),[Op.lte]:new Date(now-20*60000)}});
+const candidateWhere=(now,rollout)=>({status:{[Op.in]:ELIGIBLE},payment_status:{[Op.in]:['payment_required','rejected']},amount_paid:0,createdAt:{[Op.lte]:new Date(now-20*60000)}});
 async function paymentRows(id,transaction){return Payment.findAll({where:{appointment_id:id},attributes:['status','verified_at'],transaction});}
 async function sweepUnpaidBookings(now=Date.now()){
   // Fast preflight; all decisions are re-read after acquiring the same lock as payment and booking writes.
